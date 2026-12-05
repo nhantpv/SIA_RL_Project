@@ -1,0 +1,105 @@
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.eval.aggregate import load_curves, load_eval, load_run_meta, per_run
+from src.eval.tables import (best_configs, pct_change, steps_to_threshold, t0, t1, t2, t3, t4, t5, t6,
+                             write_table)
+from tests.synth import write_synthetic_results
+
+
+def build(root, cfg, values, exps=("E1",)):
+    write_synthetic_results(root, "smoke", cfg, exps=exps, values=values)
+    return (per_run(load_eval(root, "smoke", "final"), cfg), per_run(load_eval(root, "smoke", "select"), cfg))
+
+
+def speed_floor(k):
+    if k["kind"] == "baseline":
+        return {"mean_speed": 24.0}
+    return {"mean_speed": 21.0 if k["reward"] == "B" else 27.0,
+            "crashed": k["reward"] in ("default", "A") and not k["shield_test"]}
+
+
+def test_pct_change_with_zero_baseline():
+    assert pct_change(0.05, 0.10) == pytest.approx(-50.0)
+    assert math.isnan(pct_change(0.05, 0.0)) and math.isnan(pct_change(0.0, 0.0))
+
+
+def test_best_config_respects_the_speed_floor(tmp_path, cfg):
+    _, select = build(tmp_path, cfg, speed_floor)
+    best = best_configs(select, cfg).set_index(["algo", "shield_test"])["reward"]
+    assert best[("ddqn", False)] == "C" and best[("ppo", False)] == "C"
+    assert best[("ddqn", True)] == "default"
+
+
+def test_best_config_falls_back_to_lowest_collision_rate(tmp_path, cfg):
+    def values(k):
+        if k["kind"] == "baseline":
+            return {"mean_speed": 24.0}
+        return {"mean_speed": 20.0, "crashed": k["reward"] in ("default", "A")}
+
+    _, select = build(tmp_path, cfg, values)
+    assert set(best_configs(select, cfg)["reward"]) == {"B"}
+
+
+def test_t0_shape_and_zero_collision_baseline(tmp_path, cfg):
+    final, select = build(tmp_path, cfg, speed_floor)
+    table = t0(final, select, cfg)
+    assert len(table) == (2 * 2 + 2) * 3
+    assert set(table.loc[table["kind"] == "baseline", "algo"]) == {"ttc_rule", "slower"}
+    assert not np.isinf(table.select_dtypes("number").to_numpy()).any()
+    assert table["collision_pct_change"].isna().all() and table["collision_abs_change"].notna().all()
+    rule = table[(table["algo"] == "ttc_rule") & (table["test_density"] == "medium")].iloc[0]
+    assert rule["collision_rate_lo"] == pytest.approx(0.0, abs=1e-12) and rule["collision_rate_hi"] > 0.3
+    assert table.loc[table["kind"] == "run", "speed_pct_change"].tolist() == pytest.approx([12.5] * 12)
+
+
+def test_t1_and_t2(tmp_path, cfg):
+    write_synthetic_results(tmp_path, "smoke", cfg, exps=["E1", "E3b"], seed_sets=("final",))
+    runs = per_run(load_eval(tmp_path, "smoke"), cfg)
+    one = t1(runs, cfg)
+    assert len(one) == 8 + 4 and {"n_seeds", "collision_rate_iqm", "near_rate_1.5_hi", "min_ttc_std"} <= set(one.columns)
+    two = t2(runs, cfg)
+    assert len(two) == 8 + 2 and set(two["density"]) == {"medium", "mixed"}
+    assert {"low_iqm", "medium_lo", "high_hi", "n_seeds"} <= set(two.columns)
+
+
+def test_steps_to_threshold():
+    curves = pd.DataFrame({"subject": ["a"] * 3 + ["b"] * 3, "step": [100, 200, 300] * 2,
+                           "return_train": [10.0, 18.0, 20.0, 10.0, 19.0, 20.0]})
+    assert steps_to_threshold(curves) == 200
+    assert math.isnan(steps_to_threshold(curves.assign(return_train=-1.0)))
+    assert math.isnan(steps_to_threshold(curves.iloc[0:0]))
+
+
+def test_t3_t5_t6(tmp_path, cfg):
+    write_synthetic_results(tmp_path, "smoke", cfg, exps=["E1", "TIMING"], seed_sets=("final",))
+    runs = per_run(load_eval(tmp_path, "smoke"), cfg)
+    three = t3(load_run_meta(tmp_path, "smoke"), runs, load_curves(tmp_path, "smoke"), cfg)
+    assert list(three["algo"]) == ["ddqn", "ppo"] and three["steps_per_second"].notna().all()
+    five = t5(cfg).set_index("reward")
+    assert five.loc["B", "slow_share_of_max"] == pytest.approx(5.6 / 5.9) and five.loc["B", "assessment"] == ""
+    six = t6(cfg, load_run_meta(tmp_path, "smoke"))
+    lr = six[(six["algo"] == "ddqn") & (six["parameter"] == "lr")]["value"].iloc[0]
+    assert float(lr) == 5e-4 and "total_steps" in set(six["parameter"])
+
+
+def test_t4_counts_confirmed_and_suggested_categories():
+    failures = pd.DataFrame({
+        "subject": ["s1", "s1", "s2"], "kind": ["run"] * 3, "algo": ["ddqn"] * 3, "reward": ["A"] * 3,
+        "test_density": ["high"] * 3, "shield_test": [False] * 3, "eval_seed": [1, 2, 3], "steps": [5, 9, 12],
+        "crash_partner": ["front", "front", "rear"], "crash_lane_change": [False, True, False],
+        "last_actions": ["IDLE>IDLE>FASTER"] * 3,
+        "suggested": ["rear_end_by_ego", "lane_change_conflict", "hit_from_behind"],
+        "category": ["rear_end_by_ego", "", ""]})
+    table = t4(failures).set_index("category_used")
+    assert table.loc["rear_end_by_ego", "count"] == 1 and table.loc["rear_end_by_ego", "confirmed"] == 1
+    assert table.loc["lane_change_conflict", "confirmed"] == 0
+    assert t4(failures.iloc[0:0]).empty
+
+
+def test_write_table(tmp_path, cfg):
+    write_table(t5(cfg), tmp_path, "T5")
+    assert (tmp_path / "T5.csv").exists() and "slow_share_of_max" in (tmp_path / "T5.md").read_text()
