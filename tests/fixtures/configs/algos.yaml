@@ -1,0 +1,10 @@
+ddqn:
+  default: {lr: 5.0e-4, gamma: 0.9, eps_start: 1.0, eps_end: 0.05, eps_fraction: 0.3, buffer_size: 1000, batch_size: 16, learning_starts: 32, target_update: 20, hidden: [32, 32], max_grad_norm: 10.0}
+  variants:
+    timing: {}
+    lr1e-4: {lr: 1.0e-4}
+ppo:
+  default: {lr: 3.0e-4, gamma: 0.9, lam: 0.95, clip: 0.2, n_steps: 64, n_epochs: 2, minibatch_size: 16, ent_coef: 0.01, vf_coef: 0.5, max_grad_norm: 0.5, hidden: [32, 32]}
+  variants:
+    timing: {}
+    clip0.1: {clip: 0.1}

@@ -1,0 +1,76 @@
+import shutil
+
+import pytest
+
+from src.config import RunSpec, expand, expand_many, load_config
+from src.envs.shield import ShieldConfig
+
+
+def test_values_from_spec(cfg):
+    assert cfg.ttc_threshold == 2.0
+    assert cfg.ttc_extra_thresholds == (1.5, 3.0)
+    assert cfg.thresholds == (1.5, 2.0, 3.0)
+    assert cfg.shield == ShieldConfig("S0", 2.0, 1.0, 10.0)
+    assert cfg.intervention_penalty == 0.1
+    assert cfg.densities["medium"] == {"vehicles_density": 1.0, "vehicles_count": 50}
+    assert dict(cfg.rewards["B"].weights) == {"speed": 0.3, "collision": -5.0, "ttc": -0.5, "lane_change": -0.1}
+    assert cfg.rewards["A"].normalize == "affine01"
+    assert cfg.rewards["default"].kind == "env"
+    assert cfg.algo_params("ddqn", "default")["lr"] == 5e-4
+    assert cfg.algo_params("ddqn", "gamma0.99") == {**cfg.algo_params("ddqn", "default"), "gamma": 0.99}
+    assert cfg.algo_params("ppo", "clip0.1")["clip"] == 0.1
+    assert cfg.scales["full"].total_steps is None
+    assert cfg.decision_rule == "paired_diff"
+
+
+def test_env_config_merges_density_and_observation(cfg):
+    c = cfg.env_config("high")
+    assert (c["vehicles_density"], c["vehicles_count"], c["duration"]) == (1.5, 70, 40)
+    assert c["observation"]["type"] == "Kinematics"
+    assert cfg.env_config("medium", "occupancy")["observation"]["type"] == "OccupancyGrid"
+
+
+def test_run_id_roundtrip():
+    r = RunSpec("ddqn", "C_wc0.5", "medium", "none", "default", "kinematics", 0)
+    assert r.run_id == "ddqn__C_wc0.5__medium__none__default__kinematics__s0"
+    assert RunSpec.from_run_id(r.run_id) == r
+
+
+def test_experiment_sizes_match_the_spec(cfg):
+    assert len(expand(cfg, "E1", "full")) == 40
+    assert len(expand(cfg, "E1_P0", "full")) == 20
+    assert set(expand(cfg, "E1_P0", "full")) | set(expand(cfg, "E1_P1", "full")) == set(expand(cfg, "E1", "full"))
+    assert len(expand_many(cfg, ["E1", "E2", "E3b", "E4b", "E5"], "full")) == 120
+    assert len(expand(cfg, "E3c", "full")) == 20
+    assert len(expand(cfg, "E6", "full")) == 3
+    assert len(expand(cfg, "TIMING", "full")) == 2
+
+
+def test_eval_seed_sets_never_overlap(cfg):
+    sets = [set(cfg.eval_seeds(s, 500)) for s in ("final", "curve", "select", "calib")]
+    assert len(set().union(*sets)) == 4 * 500
+    assert min(set().union(*sets)) >= 1_000_000
+    assert cfg.eval_seeds("final", 3) == [1_000_000, 1_000_001, 1_000_002]
+
+
+@pytest.mark.parametrize("file,old,new", [
+    ("rewards.yaml", "lane_change: -0.1", "lane_chnage: -0.1"),
+    ("rewards.yaml", "normalize: affine01", "normalize: affine"),
+    ("experiments.yaml", "rewards: [default, A, B, C]", "rewards: [default, A, B, Z]"),
+    ("algos.yaml", "gamma0.99", "gamma0.99__x"),
+    ("env.yaml", "variant: S0", "variant: S9"),
+])
+def test_load_config_rejects_unknown_names(tmp_path, file, old, new):
+    shutil.copytree("tests/fixtures/configs_spec", tmp_path / "c")
+    path = tmp_path / "c" / file
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_config(tmp_path / "c")
+
+
+def test_live_configs_are_valid(live_cfg):
+    for scale in live_cfg.scales:
+        for exp in live_cfg.experiments:
+            assert expand(live_cfg, exp, scale)
