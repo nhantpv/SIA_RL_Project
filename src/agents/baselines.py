@@ -6,7 +6,7 @@ import numpy as np
 
 from src.config import ProjectConfig
 from src.envs.record import FASTER, IDLE, SLOWER
-from src.envs.ttc import front_neighbor
+from src.envs.ttc import front_neighbor, time_headway
 
 Policy = Callable[[np.ndarray, gym.Env], int]
 BASELINES = ("random", "idle", "slower", "ttc_rule")
@@ -33,10 +33,12 @@ def make_baseline(name: str, cfg: ProjectConfig, seed: int = 0) -> Policy:
         return lambda obs, env: SLOWER
     if name == "ttc_rule":
         def ttc_rule(obs, env) -> int:
-            ttc = front_neighbor(env.unwrapped.road, env.unwrapped.vehicle).ttc
-            if ttc < cfg.ttc_threshold:
+            ego = env.unwrapped.vehicle
+            front = front_neighbor(env.unwrapped.road, ego)
+            headway = time_headway(front.gap, ego.speed)
+            if front.ttc < cfg.ttc_threshold or headway < cfg.shield.thw_emergency:
                 return SLOWER
-            if ttc > 2 * cfg.ttc_threshold:
+            if front.ttc > 2 * cfg.ttc_threshold and headway >= cfg.shield.thw_faster:
                 return FASTER
             return IDLE
         return ttc_rule

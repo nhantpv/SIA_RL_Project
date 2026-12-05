@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from src.envs.ttc import front_neighbor, lane_neighbors, ttc_from_gap
+from src.envs.ttc import front_neighbor, lane_neighbors, time_headway, ttc_from_gap
 from tests.helpers import lane_index, scene
 
 
@@ -11,6 +11,12 @@ def test_ttc_from_gap():
     assert ttc_from_gap(20.0, 0.0) == math.inf
     assert ttc_from_gap(20.0, -3.0) == math.inf
     assert ttc_from_gap(-1.0, 5.0) == 0.0
+
+
+def test_time_headway():
+    assert time_headway(25.0, 25.0) == pytest.approx(1.0)
+    assert time_headway(math.inf, 25.0) == math.inf
+    assert time_headway(-3.0, 25.0) == 0.0
 
 
 def test_front_and_rear_in_ego_lane():

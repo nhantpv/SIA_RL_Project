@@ -14,7 +14,6 @@ from src.agents.baselines import BASELINES, make_baseline
 from src.config import ProjectConfig, load_config
 from src.envs.make_env import EnvSpec, make_env
 from src.envs.record import SHIELD_REASONS
-from src.envs.shield import ShieldConfig
 from src.eval.evaluate import evaluate
 from src.eval.subject import TEST_DENSITIES, load_policy
 
@@ -108,6 +107,7 @@ def shield_table(cfg: ProjectConfig, variants: Sequence[str], n_episodes: int) -
                 steps = float(df["steps"].sum())
                 row = {"variant": variant, "ttc_threshold": vcfg.shield.ttc_threshold,
                        "ttc_emergency": vcfg.shield.ttc_emergency, "min_gap": vcfg.shield.min_gap,
+                       "thw_faster": vcfg.shield.thw_faster, "thw_emergency": vcfg.shield.thw_emergency,
                        "baseline": name, "density": density, "episodes": len(df),
                        "collision_rate": float(df["crashed"].mean()), "mean_speed": float(df["mean_speed"].mean()),
                        "intervention_rate": 100.0 * float(df["interventions"].sum()) / steps}
@@ -205,9 +205,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 out / "k1_trim.csv")
     elif args.command == "shield":
         threshold = cfg.ttc_threshold if args.ttc_threshold is None else args.ttc_threshold
-        shield = ShieldConfig(cfg.shield.variant, threshold,
-                              cfg.shield.ttc_emergency if args.ttc_emergency is None else args.ttc_emergency,
-                              cfg.shield.min_gap if args.min_gap is None else args.min_gap)
+        shield = dataclasses.replace(
+            cfg.shield, ttc_threshold=threshold,
+            ttc_emergency=cfg.shield.ttc_emergency if args.ttc_emergency is None else args.ttc_emergency,
+            min_gap=cfg.shield.min_gap if args.min_gap is None else args.min_gap)
         cfg = dataclasses.replace(cfg, shield=shield, ttc_threshold=threshold)
         _append(shield_table(cfg, args.variants, args.episodes), out / "k2_shield.csv")
     else:

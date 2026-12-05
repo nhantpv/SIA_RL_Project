@@ -1,3 +1,4 @@
+import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
@@ -53,6 +54,14 @@ def test_ttc_rule(cfg, front_x, expected):
 
 def test_ttc_rule_speeds_up_on_an_empty_road(cfg):
     assert make_baseline("ttc_rule", cfg)(OBS, fake_env(*scene())) == FASTER
+
+
+@pytest.mark.parametrize("front_x,expected", [(120.0, SLOWER), (140.0, IDLE), (165.0, FASTER)])
+def test_ttc_rule_keeps_a_time_headway_when_ttc_is_infinite(cfg, front_x, expected):
+    thw_cfg = dataclasses.replace(cfg, shield=dataclasses.replace(cfg.shield, thw_faster=2.0, thw_emergency=1.0))
+    road, ego = scene(ego_x=100, ego_v=25, ego_lane=1, others=[(front_x, 25, 1)])
+    assert make_baseline("ttc_rule", thw_cfg)(OBS, fake_env(road, ego)) == expected
+    assert make_baseline("ttc_rule", cfg)(OBS, fake_env(road, ego)) == FASTER
 
 
 def test_unknown_name_raises(cfg):

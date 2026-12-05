@@ -24,6 +24,11 @@ def ttc_from_gap(gap: float, closing_speed: float) -> float:
     return gap / closing_speed
 
 
+def time_headway(gap: float, speed: float) -> float:
+    """Seconds until the ego reaches where the front vehicle's rear is now; 0 when they overlap."""
+    return max(gap, 0.0) / speed if speed > 0 else INF
+
+
 def _longitudinal_speed(vehicle, lane, s: float) -> float:
     return float(vehicle.speed * np.cos(vehicle.heading - lane.heading_at(s)))
 
