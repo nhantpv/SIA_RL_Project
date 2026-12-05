@@ -1,8 +1,22 @@
-"""Training loop shared by both agents."""
-from typing import Callable, Mapping
+"""Training loop shared by both agents, and training of one run into a self-describing directory."""
+import argparse
+import dataclasses
+import json
+import shutil
+import time
+from pathlib import Path
+from typing import Callable, Mapping, Sequence
+
+import numpy as np
+import pandas as pd
+import torch
 
 from src.agents.ddqn import DDQNAgent
 from src.agents.ppo import PPOAgent
+from src.config import ProjectConfig, RunSpec, load_config
+from src.envs.make_env import MIXED_LEVELS, env_spec_for_run, make_env
+from src.eval.evaluate import evaluate
+from src.provenance import git_state, library_versions
 
 
 def make_agent(algo: str, obs_dim: int, n_actions: int, params: Mapping, total_steps: int, seed: int):
@@ -38,3 +52,137 @@ def training_loop(agent, env, total_steps: int, seed: int, on_step: Callable[[in
             obs, _ = env.reset()
         else:
             obs = next_obs
+
+
+def run_dir(results_root: Path, scale: str, run_id: str) -> Path:
+    return Path(results_root) / scale / "runs" / run_id
+
+
+def is_done(path: Path) -> bool:
+    return (Path(path) / "DONE").exists()
+
+
+def _compared_keys(run: RunSpec, scale: str, cfg: ProjectConfig) -> dict:
+    """The parts of the configuration this run really uses while training (raises KeyError if a name is gone)."""
+    reward = cfg.rewards[run.reward]
+    levels = MIXED_LEVELS if run.density == "mixed" else (run.density,)
+    keys = {
+        "total_steps": cfg.scales[scale].total_steps,
+        "algo_params": cfg.algo_params(run.algo, run.variant),
+        "env_config": cfg.env_config(run.density, run.obs),
+        "train_densities": {level: dict(cfg.densities[level]) for level in levels},
+        "reward": {"kind": reward.kind, "weights": dict(reward.weights), "normalize": reward.normalize},
+    }
+    if reward.weights.get("ttc", 0.0) != 0.0 or run.shield_train != "none":
+        keys["ttc_threshold"] = cfg.ttc_threshold
+    if run.shield_train != "none":
+        keys["shield"] = dataclasses.asdict(cfg.shield)
+    if run.shield_train == "shield_pen":
+        keys["intervention_penalty"] = cfg.intervention_penalty
+    return json.loads(json.dumps(keys))
+
+
+def config_matches(path: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> bool:
+    try:
+        expected = _compared_keys(run, scale, cfg)
+        stored = json.loads((Path(path) / "config.json").read_text(encoding="utf-8"))
+    except (KeyError, FileNotFoundError, json.JSONDecodeError):
+        return False
+    return all(k in stored and stored[k] == v for k, v in expected.items())
+
+
+def _numeric_mean(df: pd.DataFrame) -> dict:
+    cols = [c for c in df.columns if c != "eval_seed" and (pd.api.types.is_numeric_dtype(df[c]) or df[c].dtype == bool)]
+    return {c: float(df[c].astype(float).mean()) for c in cols}
+
+
+def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path = Path("results")) -> Path:
+    d = run_dir(results_root, scale, run.run_id)
+    if is_done(d):
+        if config_matches(d, run, scale, cfg):
+            return d
+        raise ValueError(f"{run.run_id} finished with a different configuration: "
+                         f"move it to results/{scale}/superseded/ or restore the configuration")
+    if d.exists():
+        shutil.rmtree(d)
+    sc = cfg.scales[scale]
+    total_steps = sc.total_steps
+    if total_steps is None:
+        raise ValueError(f"scale {scale!r} has no step budget yet (total_steps is null): decide it at K3")
+
+    torch.set_num_threads(1)
+    spec = env_spec_for_run(run, cfg)
+    env = make_env(spec, cfg)
+    params = cfg.algo_params(run.algo, run.variant)
+    agent = make_agent(run.algo, env.observation_space.shape[0], env.action_space.n, params, total_steps, run.seed)
+
+    d.mkdir(parents=True)
+    state = git_state()
+    config = {"run_id": run.run_id, "run": dataclasses.asdict(run), "scale": scale, **_compared_keys(run, scale, cfg),
+              "shield": dataclasses.asdict(cfg.shield), "ttc_threshold": cfg.ttc_threshold,
+              "intervention_penalty": cfg.intervention_penalty, "versions": library_versions(),
+              "git_commit": state["commit"], "git_dirty": state["dirty"]}
+    (d / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+    checkpoints = {round(k * total_steps / sc.curve_points) for k in range(1, sc.curve_points + 1)}
+    curve_seeds = cfg.eval_seeds("curve", sc.curve_episodes)
+    episodes, curve, diag_sums, diag_counts = [], [], {}, {}
+    eval_seconds = 0.0
+
+    def write_csvs() -> None:
+        pd.DataFrame(episodes, columns=["episode", "step", "ret", "length", "crashed", "mean_speed", "interventions",
+                                        "density"]).to_csv(d / "train_episodes.csv", index=False)
+        pd.DataFrame(curve).to_csv(d / "curve.csv", index=False)
+
+    def on_episode(e: dict) -> None:
+        records = e["records"]
+        episodes.append({"episode": e["episode"], "step": e["step"], "ret": e["ret"], "length": e["length"],
+                         "crashed": bool(records[-1].crashed) if records else False,
+                         "mean_speed": float(np.mean([r.speed for r in records])) if records else float("nan"),
+                         "interventions": sum(r.shield_reason != "" for r in records),
+                         "density": env.current_density})
+
+    def on_step(step: int, diag: dict) -> None:
+        nonlocal eval_seconds
+        for k, v in diag.items():
+            diag_sums[k] = diag_sums.get(k, 0.0) + float(v)
+            diag_counts[k] = diag_counts.get(k, 0) + 1
+        if step not in checkpoints:
+            return
+        start = time.perf_counter()
+        evals = evaluate(lambda obs, _env: agent.greedy(obs), spec, cfg, curve_seeds)
+        eval_seconds += time.perf_counter() - start
+        row = {"step": step, **_numeric_mean(evals)}
+        row.update({f"diag_{k}": diag_sums[k] / diag_counts[k] for k in diag_sums})
+        curve.append(row)
+        diag_sums.clear()
+        diag_counts.clear()
+        write_csvs()
+
+    start = time.perf_counter()
+    training_loop(agent, env, total_steps, seed=run.seed, on_step=on_step, on_episode=on_episode)
+    train_seconds = time.perf_counter() - start - eval_seconds
+    env.close()
+    write_csvs()
+    agent.save(d / "model.pt")
+    timing = {"train_seconds": train_seconds, "eval_seconds": eval_seconds,
+              "steps_per_second": total_steps / train_seconds if train_seconds > 0 else float("nan")}
+    (d / "timing.json").write_text(json.dumps(timing, indent=2), encoding="utf-8")
+    (d / "DONE").write_text("", encoding="utf-8")
+    return d
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Train one run.")
+    parser.add_argument("--scale", required=True)
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--config-dir", default="configs")
+    parser.add_argument("--results", default="results")
+    args = parser.parse_args(argv)
+    cfg = load_config(args.config_dir)
+    train_run(RunSpec.from_run_id(args.run_id), args.scale, cfg, Path(args.results))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
