@@ -10,7 +10,7 @@ from src.agents.baselines import BASELINES
 from src.config import ProjectConfig, RunSpec, expand_many
 from src.envs.record import ACTION_NAMES, SHIELD_REASONS
 from src.eval.evaluate import SCORING_REWARDS, episode_columns
-from src.eval.subject import BASELINE_PREFIX, TEST_DENSITIES, eval_path
+from src.eval.subject import BASELINE_PREFIX, TEST_DENSITIES, eval_fingerprint, eval_path
 from src.train import _compared_keys, run_dir
 
 COMMIT = "a" * 40
@@ -87,5 +87,5 @@ def write_synthetic_results(root: Path, scale: str, cfg: ProjectConfig, exps: Se
             pd.DataFrame(rows, columns=["subject", "test_density", "shield_test", *episode_columns(cfg)]
                          ).to_csv(path, index=False)
             meta = {"subject": subject, "seed_set": seed_set, "n_episodes": n_episodes, "git_commit": COMMIT,
-                    "git_dirty": False, "versions": {}}
+                    "git_dirty": False, "versions": {}, "fingerprint": eval_fingerprint(subject, scale, cfg, root)}
             path.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")

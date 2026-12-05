@@ -1,5 +1,7 @@
 """Final evaluation of one subject (a trained run or a baseline) at every test density, with and without shield."""
 import argparse
+import dataclasses
+import hashlib
 import json
 from pathlib import Path
 from typing import Sequence
@@ -10,7 +12,7 @@ import torch
 from src.agents.baselines import BASELINES, Policy, make_baseline
 from src.config import ProjectConfig, RunSpec, load_config
 from src.envs.make_env import EnvSpec, make_env
-from src.eval.evaluate import evaluate
+from src.eval.evaluate import SCORING_REWARDS, evaluate
 from src.provenance import git_state, library_versions
 from src.train import is_done, make_agent, run_dir
 
@@ -43,6 +45,36 @@ def load_policy(subject: str, scale: str, cfg: ProjectConfig, results_root: Path
     return (lambda obs, _env: agent.greedy(obs)), run.reward, run.obs
 
 
+def eval_fingerprint(subject: str, scale: str, cfg: ProjectConfig, results_root: Path) -> dict:
+    """What an evaluation depends on besides the code: the model file and every configuration value it reads."""
+    if subject.startswith(BASELINE_PREFIX):
+        reward, obs, model = "default", "kinematics", None
+    else:
+        run = RunSpec.from_run_id(subject)
+        reward, obs = run.reward, run.obs
+        model_path = run_dir(results_root, scale, subject) / "model.pt"
+        model = hashlib.sha256(model_path.read_bytes()).hexdigest() if model_path.exists() else None
+    fingerprint = {"model": model, "n_episodes": cfg.scales[scale].eval_episodes,
+                   "env": {d: cfg.env_config(d, obs) for d in TEST_DENSITIES},
+                   "rewards": {r: dataclasses.asdict(cfg.rewards[r]) for r in sorted({*SCORING_REWARDS, reward})},
+                   "shield": dataclasses.asdict(cfg.shield), "thresholds": list(cfg.thresholds)}
+    return json.loads(json.dumps(fingerprint))
+
+
+def stale_evaluations(scale: str, seed_set: str, cfg: ProjectConfig, results_root: Path) -> list[str]:
+    """Finished evaluations whose run is gone, or whose model or configuration differs from the current one."""
+    folder = Path(results_root) / scale / "eval" / seed_set
+    stale = []
+    for meta_path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        subject = meta_path.stem
+        if not subject.startswith(BASELINE_PREFIX) and not is_done(run_dir(results_root, scale, subject)):
+            stale.append(subject)
+        elif json.loads(meta_path.read_text(encoding="utf-8")).get("fingerprint") != \
+                eval_fingerprint(subject, scale, cfg, results_root):
+            stale.append(subject)
+    return stale
+
+
 def evaluate_subject(subject: str, scale: str, seed_set: str, cfg: ProjectConfig,
                      results_root: Path = Path("results")) -> Path:
     path = eval_path(results_root, scale, seed_set, subject)
@@ -50,6 +82,7 @@ def evaluate_subject(subject: str, scale: str, seed_set: str, cfg: ProjectConfig
     if meta_path.exists():
         return path
     torch.set_num_threads(1)
+    fingerprint = eval_fingerprint(subject, scale, cfg, results_root)
     policy, reward, obs = load_policy(subject, scale, cfg, results_root)
     n = cfg.scales[scale].eval_episodes
     seeds = cfg.eval_seeds(seed_set, n)
@@ -65,7 +98,7 @@ def evaluate_subject(subject: str, scale: str, seed_set: str, cfg: ProjectConfig
     pd.concat(frames, ignore_index=True).to_csv(path, index=False)
     state = git_state()
     meta = {"subject": subject, "seed_set": seed_set, "n_episodes": n, "git_commit": state["commit"],
-            "git_dirty": state["dirty"], "versions": library_versions()}
+            "git_dirty": state["dirty"], "versions": library_versions(), "fingerprint": fingerprint}
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return path
 
