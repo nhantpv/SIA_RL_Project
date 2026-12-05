@@ -1,0 +1,225 @@
+{
+  "IDLE": [
+    {
+      "step": 1,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 2,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 3,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 25.0,
+      "target_speed": 25.0
+    }
+  ],
+  "FASTER": [
+    {
+      "step": 1,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.1455588268693,
+      "target_speed": 30.0
+    },
+    {
+      "step": 2,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.853986056331806,
+      "target_speed": 30.0
+    },
+    {
+      "step": 3,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.975047934935745,
+      "target_speed": 30.0
+    }
+  ],
+  "SLOWER": [
+    {
+      "step": 1,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 20.8544411731307,
+      "target_speed": 20.0
+    },
+    {
+      "step": 2,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 20.146013943668194,
+      "target_speed": 20.0
+    },
+    {
+      "step": 3,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 20.024952065064255,
+      "target_speed": 20.0
+    }
+  ],
+  "LANE_LEFT": [
+    {
+      "step": 1,
+      "lane": 0,
+      "target_lane": 0,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 2,
+      "lane": 0,
+      "target_lane": 0,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 3,
+      "lane": 0,
+      "target_lane": 0,
+      "speed": 25.0,
+      "target_speed": 25.0
+    }
+  ],
+  "LANE_RIGHT": [
+    {
+      "step": 1,
+      "lane": 2,
+      "target_lane": 2,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 2,
+      "lane": 3,
+      "target_lane": 3,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 3,
+      "lane": 3,
+      "target_lane": 3,
+      "speed": 25.0,
+      "target_speed": 25.0
+    }
+  ],
+  "FASTER_x2": [
+    {
+      "step": 1,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.1455588268693,
+      "target_speed": 30.0
+    },
+    {
+      "step": 2,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.853986056331806,
+      "target_speed": 30.0
+    }
+  ],
+  "SLOWER_x2": [
+    {
+      "step": 1,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 20.8544411731307,
+      "target_speed": 20.0
+    },
+    {
+      "step": 2,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 20.146013943668194,
+      "target_speed": 20.0
+    }
+  ],
+  "FASTER_then_SLOWER": [
+    {
+      "step": 1,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.1455588268693,
+      "target_speed": 30.0
+    },
+    {
+      "step": 2,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.853986056331806,
+      "target_speed": 30.0
+    },
+    {
+      "step": 3,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 29.975047934935745,
+      "target_speed": 30.0
+    },
+    {
+      "step": 4,
+      "lane": 1,
+      "target_lane": 1,
+      "speed": 25.85017715878159,
+      "target_speed": 25.0
+    }
+  ],
+  "LANE_LEFT_at_left_edge": [
+    {
+      "step": 1,
+      "lane": 0,
+      "target_lane": 0,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 2,
+      "lane": 0,
+      "target_lane": 0,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 3,
+      "lane": 0,
+      "target_lane": 0,
+      "speed": 25.0,
+      "target_speed": 25.0
+    }
+  ],
+  "LANE_RIGHT_at_right_edge": [
+    {
+      "step": 1,
+      "lane": 3,
+      "target_lane": 3,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 2,
+      "lane": 3,
+      "target_lane": 3,
+      "speed": 25.0,
+      "target_speed": 25.0
+    },
+    {
+      "step": 3,
+      "lane": 3,
+      "target_lane": 3,
+      "speed": 25.0,
+      "target_speed": 25.0
+    }
+  ]
+}
