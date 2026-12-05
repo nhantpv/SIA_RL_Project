@@ -39,7 +39,17 @@ def load_eval(results_root: Path, scale: str, seed_set: str = "final") -> pd.Dat
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def _per_run_columns(cfg: ProjectConfig) -> list[str]:
+    return (["subject", *CONFIG_KEYS, "seed", "test_density", "shield_test", "episodes", "crashes", "collision_rate"]
+            + MEAN_COLUMNS + [f"near_rate_{t:g}" for t in cfg.thresholds] + ["intervention_rate"]
+            + [f"int_rate_{r}" for r in SHIELD_REASONS] + [f"act_share_{a}" for a in ACTION_NAMES]
+            + [f"rps_{r}" for r in MAIN_REWARDS])
+
+
 def per_run(evals: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
+    """One row per (subject, test_density, shield_test); with no evaluations, an empty frame with these columns."""
+    if evals.empty:
+        return pd.DataFrame(columns=_per_run_columns(cfg))
     rows = []
     for (subject, density, shield), g in evals.groupby(GROUP, sort=True):
         steps = float(g["steps"].sum())
@@ -53,7 +63,7 @@ def per_run(evals: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
         row.update({f"act_share_{a}": float(g[f"act_{a}"].sum()) / steps for a in ACTION_NAMES})
         row.update({f"rps_{r}": float(g[f"return_{r}"].sum()) / steps for r in MAIN_REWARDS})
         rows.append(row)
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=_per_run_columns(cfg))
 
 
 def main_runs(runs: pd.DataFrame) -> pd.DataFrame:

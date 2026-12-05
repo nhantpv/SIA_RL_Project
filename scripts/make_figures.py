@@ -1,0 +1,110 @@
+"""Build every figure and table of the report from results/<scale>/ and say which ones could not be built yet."""
+import argparse
+import json
+from pathlib import Path
+from typing import Sequence
+
+import pandas as pd
+
+from src.config import ProjectConfig, load_config
+from src.eval import figures as F
+from src.eval import hypotheses as H
+from src.eval import tables as T
+from src.eval.aggregate import (commit_sets, load_curves, load_eval, load_run_meta, load_train_episodes,
+                                per_run)
+
+ITEMS = ("F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "T0", "T1", "T2", "T3", "T4", "T5", "T6", "H")
+MEDIUM = "no main runs evaluated at test density medium without shield"
+REASONS = {
+    "F1": "no training curves of main runs with reward 'default'",
+    "F2": MEDIUM,
+    "F3": MEDIUM,
+    "F4": "no main runs evaluated without shield",
+    "F5": "no main runs with reward default, A or B evaluated",
+    "F6": "no main runs evaluated with a test-time shield",
+    "F7": "no hyper-parameter sweep runs (E5) evaluated",
+    "F8": MEDIUM,
+    "T0": "no evaluation on the 'select' seed set: run scripts.evaluate_matrix --seed-set select",
+    "T1": MEDIUM,
+    "T2": "no runs evaluated without shield",
+    "T3": "no finished training runs",
+    "T4": "failures.csv not found: run scripts.failures",
+}
+
+
+def build_all(scale: str, cfg: ProjectConfig, results_root: Path, out_root: Path, seed_set: str = "final") -> dict:
+    results_root, out = Path(results_root), Path(out_root) / scale
+    out.mkdir(parents=True, exist_ok=True)
+    runs = per_run(load_eval(results_root, scale, seed_set), cfg)
+    select_runs = per_run(load_eval(results_root, scale, "select"), cfg)
+    run_meta, curves = load_run_meta(results_root, scale), load_curves(results_root, scale)
+    produced, skipped = [], {}
+
+    def record(name: str, df: pd.DataFrame, always: bool = False) -> None:
+        if df.empty and not always:
+            skipped[name] = REASONS[name]
+        else:
+            produced.append(name)
+
+    record("F0", F.f0(out), always=True)
+    record("F1", F.f1(curves, load_train_episodes(results_root, scale), out))
+    for name, fn in (("F2", F.f2), ("F3", F.f3), ("F4", F.f4), ("F5", F.f5), ("F6", F.f6), ("F7", F.f7),
+                     ("F8", F.f8)):
+        record(name, fn(runs, cfg, out))
+
+    failures_path = results_root / scale / "failures.csv"
+    tables = {
+        "T0": T.t0(runs, select_runs, cfg) if not select_runs.empty else pd.DataFrame(),
+        "T1": T.t1(runs, cfg),
+        "T2": T.t2(runs, cfg),
+        "T3": T.t3(run_meta, runs, curves, cfg),
+        "T4": T.t4(pd.read_csv(failures_path)) if failures_path.exists() else None,
+        "T5": T.t5(cfg),
+        "T6": T.t6(cfg, run_meta),
+    }
+    for name, df in tables.items():
+        if df is None or (df.empty and name != "T4"):
+            skipped[name] = REASONS[name]
+            continue
+        T.write_table(df, out, name)
+        produced.append(name)
+
+    hyp = {"H_verdicts": H.verdicts(runs, cfg), "H1a": H.h1a(runs, cfg), "H1b": H.h1b(runs, cfg),
+           "H2": H.h2(runs, cfg), "H3a": H.h3a(runs, cfg), "H3b": H.h3b(runs, cfg), "Q4": H.q4(runs, cfg),
+           "E4b": H.shield_training(runs, cfg)}
+    for name, df in hyp.items():
+        T.write_table(df, out, name)
+    produced.append("H")
+
+    manifest = {"produced": [i for i in ITEMS if i in produced],
+                "skipped": {i: skipped[i] for i in ITEMS if i in skipped},
+                "commits": commit_sets(results_root, scale, seed_set)}
+    (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scale", required=True)
+    parser.add_argument("--seed-set", default="final")
+    parser.add_argument("--results", default="results")
+    parser.add_argument("--out", default="figures")
+    parser.add_argument("--config-dir", default="configs")
+    parser.add_argument("--require-all", action="store_true")
+    args = parser.parse_args(argv)
+    manifest = build_all(args.scale, load_config(args.config_dir), Path(args.results), Path(args.out), args.seed_set)
+    print("produced: " + ", ".join(manifest["produced"]))
+    for name, reason in manifest["skipped"].items():
+        print(f"skipped {name}: {reason}")
+    commits = manifest["commits"]
+    print("train commits: " + (", ".join(commits["train"]) or "none"))
+    print("eval commits: " + (", ".join(commits["eval"]) or "none"))
+    mixed = len(commits["train"]) > 1 or len(commits["eval"]) > 1
+    dirty = any(c.endswith("+dirty") for c in commits["train"] + commits["eval"])
+    if mixed or dirty:
+        print("WARNING: results come from more than one code version or from uncommitted code")
+    return 1 if args.require_all and manifest["skipped"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
