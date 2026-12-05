@@ -47,6 +47,18 @@ def test_h1b_compares_rankings_under_each_scoring_reward(tmp_path, cfg):
     assert verdict(runs, cfg, "H1b") == "supported"
 
 
+def test_h1b_rejected_when_rankings_differ_only_by_ties(tmp_path, cfg):
+    order = [(a, r) for a in ("ddqn", "ppo") for r in ("default", "A", "B", "C")]
+
+    def values(k):
+        i = order.index((k["algo"], k["reward"])) if (k["algo"], k["reward"]) in order else 0
+        return {"crashed": i >= 6, **{f"return_{r}": 40.0 - i for r in ("default", "A", "B", "C")}}
+
+    runs = build(tmp_path, cfg, values, exps=("E1",))
+    assert h1b_identical(h1b(runs, cfg)) == {"default": True, "A": True, "B": True, "C": True}
+    assert verdict(runs, cfg, "H1b") == "rejected"
+
+
 def test_h2_under_both_decision_rules(tmp_path, cfg):
     worse = build(tmp_path / "a", cfg, lambda k: {"crashed": k["test_density"] == "high"}, exps=("E1",))
     same = build(tmp_path / "b", cfg, lambda k: {}, exps=("E1",))
