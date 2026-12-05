@@ -75,6 +75,17 @@ def test_load_config_rejects_unknown_names(tmp_path, file, old, new):
         load_config(tmp_path / "c")
 
 
+def test_shield_headway_thresholds_default_to_off_and_load_when_given(tmp_path, cfg):
+    assert (cfg.shield.thw_faster, cfg.shield.thw_emergency) == (0.0, 0.0)
+    shutil.copytree("tests/fixtures/configs_spec", tmp_path / "c")
+    path = tmp_path / "c" / "env.yaml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("  min_gap: 10.0", "  min_gap: 10.0\n  thw_faster: 2.0\n  thw_emergency: 1.0", 1),
+                    encoding="utf-8")
+    shield = load_config(tmp_path / "c").shield
+    assert (shield.thw_faster, shield.thw_emergency) == (2.0, 1.0)
+
+
 def test_live_configs_are_valid(live_cfg):
     for scale in live_cfg.scales:
         for exp in live_cfg.experiments:

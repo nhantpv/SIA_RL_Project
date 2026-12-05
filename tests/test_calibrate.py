@@ -1,3 +1,5 @@
+import shutil
+
 import pandas as pd
 
 from scripts.calibrate import density_table, main, reach_count, shield_table, throughput_table, trim_table
@@ -42,6 +44,18 @@ def test_cli_appends_rows_for_each_shield_setting(tmp_path):
     assert main(args) == 0
     assert main(args + ["--ttc-threshold", "3.0"]) == 0
     assert set(pd.read_csv(tmp_path / "k2_shield.csv")["ttc_threshold"]) == {2.0, 3.0}
+
+
+def test_cli_shield_rows_keep_the_headway_thresholds_of_the_config(tmp_path):
+    shutil.copytree(FIXTURE, tmp_path / "c")
+    env = tmp_path / "c" / "env.yaml"
+    text = env.read_text(encoding="utf-8")
+    env.write_text(text.replace("  min_gap: 10.0", "  min_gap: 10.0\n  thw_faster: 2.0\n  thw_emergency: 1.0", 1),
+                   encoding="utf-8")
+    args = ["shield", "--variants", "S0", "--episodes", "1", "--config-dir", str(tmp_path / "c"), "--out", str(tmp_path)]
+    assert main(args + ["--ttc-threshold", "3.0"]) == 0
+    df = pd.read_csv(tmp_path / "k2_shield.csv")
+    assert (df["thw_faster"] == 2.0).all() and (df["thw_emergency"] == 1.0).all()
 
 
 def test_throughput_table():

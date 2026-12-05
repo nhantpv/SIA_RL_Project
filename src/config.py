@@ -18,7 +18,7 @@ SHIELD_VARIANTS = ("S0", "S1")
 REWARD_KINDS = ("env", "weighted")
 ENV_KEYS = ("base", "densities", "observations", "ttc_threshold", "ttc_extra_thresholds", "shield",
             "intervention_penalty")
-SHIELD_KEYS = ("variant", "ttc_emergency", "min_gap")
+SHIELD_KEYS = ("variant", "ttc_emergency", "min_gap", "thw_faster", "thw_emergency")
 REWARD_KEYS = ("kind", "weights", "normalize")
 ALGO_KEYS = ("default", "variants")
 EXPERIMENTS_FILE_KEYS = ("decision_rule", "scales", "experiments")
@@ -206,7 +206,8 @@ def load_config(config_dir: str | Path = "configs") -> ProjectConfig:
     if shield_raw.get("variant") not in SHIELD_VARIANTS:
         _fail(f"shield: unknown variant {shield_raw.get('variant')!r}")
     shield = ShieldConfig(shield_raw["variant"], float(env["ttc_threshold"]), float(shield_raw["ttc_emergency"]),
-                          float(shield_raw["min_gap"]))
+                          float(shield_raw["min_gap"]), float(shield_raw.get("thw_faster", 0.0)),
+                          float(shield_raw.get("thw_emergency", 0.0)))
     for name in env["densities"]:
         if name not in DENSITY_NAMES or name == "mixed":
             _fail(f"unknown density level {name!r}")
