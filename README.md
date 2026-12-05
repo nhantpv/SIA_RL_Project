@@ -83,8 +83,12 @@ and which code versions the results come from.
   progress in m, `infer_ms` in milliseconds per decision.
 - **Results are never overwritten.** A finished run is skipped. If the configuration a finished run used has
   changed, `run_matrix` and `evaluate_matrix` print a `STALE <run_id>` line and stop: move the run to
-  `results/<scale>/superseded/` or restore the configuration. `evaluate_matrix --force` moves the old evaluations of
-  a seed set to `results/<scale>/superseded/eval_<seed_set>_<k>/` before evaluating again.
+  `results/<scale>/superseded/`, together with its evaluation files in `results/<scale>/eval/`, or restore the
+  configuration. Each evaluation records a fingerprint of the model file and of every configuration value it reads
+  (densities, rewards, shield, TTC thresholds, number of episodes). If that no longer matches, or the run is gone,
+  `evaluate_matrix` prints `STALE eval <subject>` and stops, and `make_figures` leaves the evaluation out with a
+  warning. `evaluate_matrix --force` moves the old evaluations of a seed set to
+  `results/<scale>/superseded/eval_<seed_set>_<k>/` before evaluating again.
 - **Code version.** Each `config.json` and each evaluation `.json` records `git_commit` (the last commit touching
   `src`, `scripts`, `configs` or `requirements.txt`) and `git_dirty`. `make_figures` warns when results mix code
   versions or come from uncommitted code.

@@ -9,8 +9,8 @@ from typing import Sequence
 from src.config import ProjectConfig, RunSpec, expand_many, load_config
 from src.train import config_matches, is_done, run_dir
 
-STALE_HELP = ("finished with a different configuration: move them to results/{scale}/superseded/ "
-              "or restore the configuration")
+STALE_HELP = ("finished with a different configuration: move them to results/{scale}/superseded/, together with "
+              "their evaluation files in results/{scale}/eval/, or restore the configuration")
 
 
 def run_parallel(commands: Sequence[tuple[str, list[str]]], jobs: int, log_dir: Path) -> dict[str, int]:

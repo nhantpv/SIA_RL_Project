@@ -59,6 +59,34 @@ def test_force_recomputes_evaluations(tmp_path):
     assert kept.read_text() == "sentinel"
 
 
+def test_evaluations_go_stale_when_the_model_or_the_evaluation_config_changes(tmp_path, capsys):
+    results = tmp_path / "results"
+    run_id = "ddqn__default__medium__none__default__kinematics__s0"
+    assert run_matrix.main(["--scale", "test", "--exp", "ONE", "--results", str(results), *CFG]) == 0
+    assert evaluate_matrix.main(["--scale", "test", "--jobs", "2", "--results", str(results), *CFG]) == 0
+    changed = tmp_path / "configs"
+    shutil.copytree("tests/fixtures/configs", changed)
+    text = (changed / "env.yaml").read_text(encoding="utf-8")
+    (changed / "env.yaml").write_text(text.replace("ttc_emergency: 1.0", "ttc_emergency: 0.8", 1), encoding="utf-8")
+    args = ["--scale", "test", "--jobs", "2", "--results", str(results), "--config-dir", str(changed)]
+    capsys.readouterr()
+    assert evaluate_matrix.main(args) == 1
+    out = capsys.readouterr().out
+    assert "STALE eval baseline__idle" in out and f"STALE eval {run_id}" in out
+    assert evaluate_matrix.main(args + ["--force"]) == 0
+
+    run = results / "test" / "runs" / run_id
+    shutil.move(str(run), str(tmp_path / "away"))
+    capsys.readouterr()
+    assert evaluate_matrix.main(args) == 1
+    assert f"STALE eval {run_id}" in capsys.readouterr().out
+    shutil.move(str(tmp_path / "away"), str(run))
+    (run / "model.pt").write_bytes((run / "model.pt").read_bytes() + b"retrained")
+    assert evaluate_matrix.main(args) == 1
+    out = capsys.readouterr().out
+    assert f"STALE eval {run_id}" in out and "STALE eval baseline__idle" not in out
+
+
 def test_stale_runs_block_training_and_evaluation(tmp_path, capsys):
     results = tmp_path / "results"
     assert run_matrix.main(["--scale", "test", "--exp", "ONE", "--results", str(results), *CFG]) == 0

@@ -12,6 +12,7 @@ from src.eval import hypotheses as H
 from src.eval import tables as T
 from src.eval.aggregate import (commit_sets, load_curves, load_eval, load_run_meta, load_train_episodes,
                                 per_run)
+from src.eval.subject import stale_evaluations
 
 ITEMS = ("F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "T0", "T1", "T2", "T3", "T4", "T5", "T6", "H")
 MEDIUM = "no main runs evaluated at test density medium without shield"
@@ -35,8 +36,14 @@ REASONS = {
 def build_all(scale: str, cfg: ProjectConfig, results_root: Path, out_root: Path, seed_set: str = "final") -> dict:
     results_root, out = Path(results_root), Path(out_root) / scale
     out.mkdir(parents=True, exist_ok=True)
-    runs = per_run(load_eval(results_root, scale, seed_set), cfg)
-    select_runs = per_run(load_eval(results_root, scale, "select"), cfg)
+    stale = {s: stale_evaluations(scale, s, cfg, results_root) for s in dict.fromkeys((seed_set, "select"))}
+
+    def fresh(s: str) -> pd.DataFrame:
+        evals = load_eval(results_root, scale, s)
+        return evals if evals.empty else evals[~evals["subject"].isin(stale[s])]
+
+    runs = per_run(fresh(seed_set), cfg)
+    select_runs = per_run(fresh("select"), cfg)
     run_meta, curves = load_run_meta(results_root, scale), load_curves(results_root, scale)
     produced, skipped = [], {}
 
@@ -78,7 +85,8 @@ def build_all(scale: str, cfg: ProjectConfig, results_root: Path, out_root: Path
 
     manifest = {"produced": [i for i in ITEMS if i in produced],
                 "skipped": {i: skipped[i] for i in ITEMS if i in skipped},
-                "commits": commit_sets(results_root, scale, seed_set)}
+                "commits": commit_sets(results_root, scale, seed_set),
+                "stale_evaluations": {s: names for s, names in stale.items() if names}}
     (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
 
@@ -103,7 +111,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     dirty = any(c.endswith("+dirty") for c in commits["train"] + commits["eval"])
     if mixed or dirty:
         print("WARNING: results come from more than one code version or from uncommitted code")
-    return 1 if args.require_all and manifest["skipped"] else 0
+    for seed_set, names in manifest["stale_evaluations"].items():
+        print(f"WARNING: left out {len(names)} stale evaluations on seed set {seed_set!r} (run "
+              f"scripts.evaluate_matrix for instructions): {', '.join(names)}")
+    return 1 if args.require_all and (manifest["skipped"] or manifest["stale_evaluations"]) else 0
 
 
 if __name__ == "__main__":

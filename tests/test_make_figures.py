@@ -35,6 +35,21 @@ def test_make_figures_with_partial_results(tmp_path, cfg, capsys):
     assert main(args + ["--require-all"]) == 1
 
 
+def test_make_figures_leaves_out_stale_evaluations(tmp_path, cfg, capsys):
+    results, out = tmp_path / "results", tmp_path / "figures"
+    write_synthetic_results(results, "smoke", cfg, exps=["E1_P0"], seed_sets=("final",))
+    meta_path = results / "smoke" / "eval" / "final" / "baseline__random.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["fingerprint"]["n_episodes"] += 1
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    manifest = build_all("smoke", cfg, results, out)
+    assert manifest["stale_evaluations"] == {"final": ["baseline__random"]}
+    assert main(["--scale", "smoke", "--results", str(results), "--out", str(out),
+                 "--config-dir", "tests/fixtures/configs_spec"]) == 0
+    printed = capsys.readouterr().out
+    assert "WARNING" in printed and "baseline__random" in printed
+
+
 def test_make_figures_on_an_empty_results_folder(tmp_path, cfg):
     manifest = build_all("smoke", cfg, tmp_path / "results", tmp_path / "figures")
     assert set(manifest["produced"]) == {"F0", "T5", "T6", "H"}

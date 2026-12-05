@@ -7,8 +7,12 @@ from typing import Sequence
 
 from scripts.run_matrix import report_stale, run_parallel, stale_runs
 from src.config import ProjectConfig, RunSpec, expand_many, load_config
-from src.eval.subject import BASELINE_PREFIX, baseline_subjects, eval_path
+from src.eval.subject import BASELINE_PREFIX, baseline_subjects, eval_path, stale_evaluations
 from src.train import is_done
+
+STALE_EVAL_HELP = ("made with a different model or configuration, or their run is gone: move their .csv and .json "
+                   "from results/{scale}/eval/{seed_set}/ to results/{scale}/superseded/, or rerun with --force to "
+                   "supersede every evaluation of this seed set")
 
 
 def subjects(cfg: ProjectConfig, scale: str, results_root: Path, exps: Sequence[str] | None = None) -> list[str]:
@@ -53,6 +57,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     if args.force:
         _supersede(results, args.scale, args.seed_set)
+    stale_evals = stale_evaluations(args.scale, args.seed_set, cfg, results)
+    if stale_evals:
+        for name in stale_evals:
+            print(f"STALE eval {name}")
+        print(f"{len(stale_evals)} evaluations " + STALE_EVAL_HELP.format(scale=args.scale, seed_set=args.seed_set))
+        return 1
 
     pending = [n for n in names if not eval_path(results, args.scale, args.seed_set, n).with_suffix(".json").exists()]
     print(f"{len(pending)} pending, {len(names) - len(pending)} done", flush=True)
