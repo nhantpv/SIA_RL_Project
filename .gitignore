@@ -1,0 +1,12 @@
+.venv/
+.idea/
+__pycache__/
+.pytest_cache/
+papers/
+videos/
+*.pt
+MISSING.txt
+results/smoke/
+results/test*/
+results/*/logs/
+figures/smoke/
