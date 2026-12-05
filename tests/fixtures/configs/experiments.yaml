@@ -1,0 +1,20 @@
+decision_rule: paired_diff
+scales:
+  test: {total_steps: 200, seeds_main: [0, 1], seeds_sweep: [0], eval_episodes: 2, curve_points: 2, curve_episodes: 2}
+  nosteps: {total_steps: null, seeds_main: [0], seeds_sweep: [0], eval_episodes: 2, curve_points: 2, curve_episodes: 2}
+experiments:
+  ONE:
+    - {algos: [ddqn], rewards: [default], seeds: [0]}
+  E1:
+    - {algos: [ddqn, ppo], rewards: [default, A, B, C], seeds: main}
+  E2:
+    - {algos: [ddqn, ppo], rewards: [C_wc0.5, C, C_wc10], seeds: sweep}
+  E3b:
+    - {algos: [ddqn, ppo], rewards: [C], densities: [mixed], seeds: main}
+  E4b:
+    - {algos: [ddqn, ppo], rewards: [default], shield_train: [shield], seeds: main}
+  E5:
+    - {algos: [ddqn], rewards: [C], variants: [default, lr1e-4], seeds: sweep}
+    - {algos: [ppo], rewards: [C], variants: [default, clip0.1], seeds: sweep}
+  TIMING:
+    - {algos: [ddqn, ppo], rewards: [default], variants: [timing], seeds: [0]}
