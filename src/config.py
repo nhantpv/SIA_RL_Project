@@ -1,6 +1,6 @@
 """Load and validate the YAML configuration; run identity; experiment expansion."""
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Sequence
 
@@ -16,6 +16,13 @@ ALGOS = ("ddqn", "ppo")
 DECISION_RULES = ("paired_diff", "ci_overlap")
 SHIELD_VARIANTS = ("S0", "S1")
 REWARD_KINDS = ("env", "weighted")
+ENV_KEYS = ("base", "densities", "observations", "ttc_threshold", "ttc_extra_thresholds", "shield",
+            "intervention_penalty")
+SHIELD_KEYS = ("variant", "ttc_emergency", "min_gap")
+REWARD_KEYS = ("kind", "weights", "normalize")
+ALGO_KEYS = ("default", "variants")
+EXPERIMENTS_FILE_KEYS = ("decision_rule", "scales", "experiments")
+BLOCK_KEYS = ("algos", "rewards", "densities", "shield_train", "variants", "obs", "seeds")
 
 
 @dataclass(frozen=True)
@@ -94,6 +101,12 @@ def _check_name(name: str, what: str) -> None:
         _fail(f"{what} name {name!r} must not contain '__'")
 
 
+def _check_keys(d: dict, allowed, where: str) -> None:
+    unknown = sorted(set(d) - set(allowed))
+    if unknown:
+        _fail(f"{where}: unknown key(s) {', '.join(map(repr, unknown))}")
+
+
 def _load_yaml(path: Path) -> dict:
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
@@ -103,6 +116,7 @@ def _rewards(raw: dict) -> dict[str, RewardSpec]:
     out = {}
     for name, r in raw.items():
         _check_name(name, "reward")
+        _check_keys(r, REWARD_KEYS, f"reward {name!r}")
         kind = r.get("kind")
         if kind not in REWARD_KINDS:
             _fail(f"reward {name!r}: unknown kind {kind!r}")
@@ -124,10 +138,12 @@ def _algos(raw: dict) -> dict:
     for algo, a in raw.items():
         if algo not in ALGOS:
             _fail(f"unknown algorithm {algo!r}")
-        for variant in (a.get("variants") or {}):
+        _check_keys(a, ALGO_KEYS, algo)
+        for variant, params in (a.get("variants") or {}).items():
             _check_name(variant, "variant")
             if variant == "default":
                 _fail(f"{algo}: 'default' is reserved and cannot be a variant name")
+            _check_keys(params, a.get("default") or {}, f"{algo} variant {variant!r}")
         a.setdefault("variants", {})
     return raw
 
@@ -136,6 +152,7 @@ def _scales(raw: dict) -> dict[str, Scale]:
     out = {}
     for name, s in raw.items():
         _check_name(name, "scale")
+        _check_keys(s, [f.name for f in fields(Scale) if f.name != "name"], f"scale {name!r}")
         out[name] = Scale(name, s["total_steps"], tuple(s["seeds_main"]), tuple(s["seeds_sweep"]),
                           int(s["eval_episodes"]), int(s["curve_points"]), int(s["curve_episodes"]))
     return out
@@ -145,6 +162,7 @@ def _check_experiments(experiments: dict, rewards, algos, observations) -> None:
     for exp, blocks in experiments.items():
         _check_name(exp, "experiment")
         for block in blocks:
+            _check_keys(block, BLOCK_KEYS, f"experiment {exp!r}")
             for algo in block["algos"]:
                 if algo not in algos:
                     _fail(f"experiment {exp!r}: unknown algorithm {algo!r}")
@@ -173,9 +191,18 @@ def load_config(config_dir: str | Path = "configs") -> ProjectConfig:
     env, rewards_raw = _load_yaml(d / "env.yaml"), _load_yaml(d / "rewards.yaml")
     algos_raw, exps_raw = _load_yaml(d / "algos.yaml"), _load_yaml(d / "experiments.yaml")
 
+    from highway_env.envs.highway_env import HighwayEnv
+
+    _check_keys(env, ENV_KEYS, "env.yaml")
+    _check_keys(exps_raw, EXPERIMENTS_FILE_KEYS, "experiments.yaml")
+    highway_keys = HighwayEnv.default_config()
+    _check_keys(env["base"], highway_keys, "env.yaml base (highway-v0 config)")
+    for name, level in env["densities"].items():
+        _check_keys(level, highway_keys, f"env.yaml density {name!r} (highway-v0 config)")
     rewards = _rewards(rewards_raw)
     algos = _algos(algos_raw)
     shield_raw = env["shield"]
+    _check_keys(shield_raw, SHIELD_KEYS, "env.yaml shield")
     if shield_raw.get("variant") not in SHIELD_VARIANTS:
         _fail(f"shield: unknown variant {shield_raw.get('variant')!r}")
     shield = ShieldConfig(shield_raw["variant"], float(env["ttc_threshold"]), float(shield_raw["ttc_emergency"]),

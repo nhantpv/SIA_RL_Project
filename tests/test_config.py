@@ -59,6 +59,11 @@ def test_eval_seed_sets_never_overlap(cfg):
     ("experiments.yaml", "rewards: [default, A, B, C]", "rewards: [default, A, B, Z]"),
     ("algos.yaml", "gamma0.99", "gamma0.99__x"),
     ("env.yaml", "variant: S0", "variant: S9"),
+    ("algos.yaml", "lr1e-4: {lr: 1.0e-4}", "lr1e-4: {learning_rate: 1.0e-4}"),
+    ("experiments.yaml", "rewards: [C], densities: [mixed]", "rewards: [C], density: [mixed]"),
+    ("env.yaml", "high: {vehicles_density: 1.5", "high: {vehicle_density: 1.5"),
+    ("env.yaml", "ttc_extra_thresholds:", "ttc_extra_threshold:"),
+    ("rewards.yaml", "  weights:", "  weight:"),
 ])
 def test_load_config_rejects_unknown_names(tmp_path, file, old, new):
     shutil.copytree("tests/fixtures/configs_spec", tmp_path / "c")
