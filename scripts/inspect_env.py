@@ -1,18 +1,15 @@
 """Record the environment configuration and check what each meta-action does."""
 import argparse
 import json
-import platform
 from pathlib import Path
 from typing import Sequence
 
-import gymnasium
-import highway_env
 import numpy as np
-import torch
 
 from src.config import ProjectConfig, load_config
 from src.envs.make_env import EnvSpec, make_env
 from src.envs.record import ACTION_NAMES, FASTER, IDLE, LANE_LEFT, LANE_RIGHT, SLOWER
+from src.provenance import library_versions
 
 SCENARIOS = {
     "IDLE": (1, [IDLE] * 3),
@@ -26,11 +23,6 @@ SCENARIOS = {
     "LANE_LEFT_at_left_edge": (0, [LANE_LEFT] * 3),
     "LANE_RIGHT_at_right_edge": (3, [LANE_RIGHT] * 3),
 }
-
-
-def _versions() -> dict[str, str]:
-    return {"python": platform.python_version(), "highway_env": highway_env.__version__,
-            "gymnasium": gymnasium.__version__, "torch": torch.__version__, "numpy": np.__version__}
 
 
 def _jsonable(value):
@@ -55,7 +47,7 @@ def env_snapshot(cfg: ProjectConfig) -> dict:
         "observation_see_behind": bool(base.observation_type.see_behind),
         "actions": {str(i): name for i, name in enumerate(ACTION_NAMES)},
         "target_speeds": [float(v) for v in base.vehicle.target_speeds],
-        "versions": _versions(),
+        "versions": library_versions(),
     }
     env.close()
     return snapshot
