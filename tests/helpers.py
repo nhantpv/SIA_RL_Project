@@ -1,6 +1,10 @@
+import math
+
 import numpy as np
 from highway_env.road.road import Road, RoadNetwork
 from highway_env.vehicle.controller import MDPVehicle
+
+from src.envs.record import StepRecord
 
 
 def lane_index(road, lane_id):
@@ -23,3 +27,11 @@ def scene(ego_x=100.0, ego_v=25.0, ego_lane=1, others=()):
     for x, v, lid in others:
         road.vehicles.append(make(x, v, lid))
     return road, ego
+
+
+def rec(**kw):
+    base = dict(t=0, x=0.0, dx=25.0, speed=25.0, v_long=25.0, lane=1, target_lane=1,
+                target_speed=25.0, crashed=False, front_gap=math.inf, front_ttc=math.inf,
+                proposed_action=1, executed_action=1, shield_reason="", lane_changed=False,
+                speed_changed=False, env_reward=0.8, crash_partner="")
+    return StepRecord(**{**base, **kw})
