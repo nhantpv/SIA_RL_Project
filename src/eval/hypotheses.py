@@ -87,7 +87,13 @@ def h1b(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
 
 
 def h1b_identical(table: pd.DataFrame) -> dict[str, bool]:
-    return {r: bool((g["rank_return"] == g["rank_safety"]).all()) for r, g in table.groupby("scoring_reward", sort=False)}
+    """Per scoring reward: True when return and safety order the configurations the same way, ties allowed,
+    i.e. no configuration has both a higher mean return and a higher collision rate than another."""
+    out = {}
+    for r, g in table.groupby("scoring_reward", sort=False):
+        ret, col = g["mean_return"].to_numpy(dtype=float), g["collision_rate"].to_numpy(dtype=float)
+        out[r] = not bool(((ret[:, None] > ret[None, :]) & (col[:, None] > col[None, :])).any())
+    return out
 
 
 def _density_diff(runs: pd.DataFrame, metric: str, shield: bool, hi_density: str, lo_density: str) -> pd.DataFrame:
@@ -160,8 +166,8 @@ def verdicts(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     same = h1b_identical(t)
     differ = [r for r, v in same.items() if not v]
     verdict = "no data" if not same else ("supported" if differ else "rejected")
-    detail = (f"rankings differ under: {', '.join(differ)}" if differ else "rankings identical under every scoring reward"
-              ) if same else "no main runs"
+    detail = (f"a higher-return configuration collides more under: {', '.join(differ)}" if differ
+              else "rankings agree (up to ties) under every scoring reward") if same else "no main runs"
     out.append(("H1b", verdict, "rank_compare", detail))
 
     t = h2(runs, cfg)
