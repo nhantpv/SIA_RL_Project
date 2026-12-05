@@ -54,6 +54,20 @@ def test_f2_to_f8_shapes(data, cfg, tmp_path):
     assert all(written(tmp_path, f"F{i}") for i in range(2, 9))
 
 
+@pytest.mark.parametrize("name", ["f6", "f8"])
+def test_bar_tick_labels_do_not_overlap(data, cfg, tmp_path, monkeypatch, name):
+    figs = []
+    monkeypatch.setattr(F, "save", lambda fig, out_dir, fig_name: figs.append(fig))
+    getattr(F, name)(data[0], cfg, tmp_path)
+    fig = figs[0]
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for ax in fig.axes:
+        boxes = [t.get_window_extent(renderer) for t in ax.get_xticklabels() if t.get_text()]
+        assert all(a.x1 <= b.x0 for a, b in zip(boxes, boxes[1:])), f"{name}: x tick labels overlap"
+    F.plt.close(fig)
+
+
 def test_missing_data_gives_an_empty_frame_and_no_file(data, cfg, tmp_path):
     runs = data[0]
     only_default = runs[runs["variant"] == "default"]

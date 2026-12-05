@@ -362,7 +362,7 @@ def f6(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
         return pd.DataFrame(columns=cols)
     by = ["algo", "reward", "test_density"]
     df = _summ(m, "intervention_rate", by).merge(m.groupby(by)[reasons].mean().reset_index(), on=by)[cols]
-    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained")
+    fig, (left, right) = plt.subplots(1, 2, figsize=(13, 3.8), layout="constrained", width_ratios=[1, 1.5])
     for (algo, reward), g in df.groupby(["algo", "reward"]):
         g = g.assign(x=g["test_density"].map(DENSITIES.index)).sort_values("x")
         _line(left, g["x"], g["iqm"], g["ci_low"], g["ci_high"], ALGO_COLORS[algo],
