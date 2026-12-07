@@ -2,6 +2,8 @@
 import argparse
 import dataclasses
 import json
+import os
+import random
 import shutil
 import time
 from pathlib import Path
@@ -114,6 +116,38 @@ def _numeric_mean(df: pd.DataFrame) -> dict:
     return {c: float(df[c].astype(float).mean()) for c in cols}
 
 
+CHECKPOINT = "checkpoint.pt"
+
+
+def _save_checkpoint(d: Path, payload: dict) -> None:
+    """Write through a temporary file, so a crash while writing leaves the previous checkpoint whole.
+
+    fsync before the rename: after a blue screen, a renamed file whose data never reached the disk can be empty.
+    """
+    tmp = d / (CHECKPOINT + ".tmp")
+    with open(tmp, "wb") as f:
+        torch.save(payload, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, d / CHECKPOINT)
+
+
+def _load_checkpoint(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> dict | None:
+    """The checkpoint of an unfinished run, or None unless it surely continues this run with this code."""
+    if not (d / CHECKPOINT).exists() or not config_matches(d, run, scale, cfg):
+        return None
+    stored = json.loads((d / "config.json").read_text(encoding="utf-8"))
+    now = git_state()
+    if stored["git_dirty"] or now["dirty"] or stored["git_commit"] != now["commit"]:
+        return None
+    if stored["versions"] != library_versions():
+        return None
+    try:
+        return torch.load(d / CHECKPOINT, weights_only=False)
+    except Exception:  # a file cut short or garbled by a crash can fail in many ways: train from the start
+        return None
+
+
 def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path = Path("results")) -> Path:
     d = run_dir(results_root, scale, run.run_id)
     if is_done(d):
@@ -121,7 +155,8 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
             return d
         raise ValueError(f"{run.run_id} finished with a different configuration: "
                          f"move it to results/{scale}/superseded/ or restore the configuration")
-    if d.exists():
+    resumed = _load_checkpoint(d, run, scale, cfg) if d.exists() else None
+    if resumed is None and d.exists():
         shutil.rmtree(d)
     sc = cfg.scales[scale]
     total_steps = sc.total_steps
@@ -130,22 +165,34 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
 
     torch.set_num_threads(1)
     spec = env_spec_for_run(run, cfg)
-    env = make_env(spec, cfg)
-    params = cfg.algo_params(run.algo, run.variant)
-    agent = make_agent(run.algo, env.observation_space.shape[0], env.action_space.n, params, total_steps, run.seed)
+    if resumed is None:
+        env = make_env(spec, cfg)
+        params = cfg.algo_params(run.algo, run.variant)
+        agent = make_agent(run.algo, env.observation_space.shape[0], env.action_space.n, params, total_steps,
+                           run.seed)
 
-    d.mkdir(parents=True)
-    state = git_state()
-    config = {"run_id": run.run_id, "run": dataclasses.asdict(run), "scale": scale, **_compared_keys(run, scale, cfg),
-              "shield": dataclasses.asdict(cfg.shield), "ttc_threshold": cfg.ttc_threshold,
-              "intervention_penalty": cfg.intervention_penalty, "versions": library_versions(),
-              "git_commit": state["commit"], "git_dirty": state["dirty"]}
-    (d / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+        d.mkdir(parents=True)
+        state = git_state()
+        config = {"run_id": run.run_id, "run": dataclasses.asdict(run), "scale": scale,
+                  **_compared_keys(run, scale, cfg),
+                  "shield": dataclasses.asdict(cfg.shield), "ttc_threshold": cfg.ttc_threshold,
+                  "intervention_penalty": cfg.intervention_penalty, "versions": library_versions(),
+                  "git_commit": state["commit"], "git_dirty": state["dirty"]}
+        (d / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+        loop, episodes, curve, diag_sums, diag_counts = LoopState(), [], [], {}, {}
+        eval_seconds, train_before, resumes = 0.0, 0.0, 0
+    else:
+        env, agent, loop = resumed["env"], resumed["agent"], LoopState(**resumed["loop"])
+        episodes, curve = resumed["episodes"], resumed["curve"]
+        diag_sums, diag_counts = resumed["diag_sums"], resumed["diag_counts"]
+        eval_seconds, train_before, resumes = resumed["eval_seconds"], resumed["train_seconds"], resumed["resumes"] + 1
+        random.setstate(resumed["rng"]["random"])
+        np.random.set_state(resumed["rng"]["numpy"])
+        torch.set_rng_state(resumed["rng"]["torch"])
+        print(f"resuming {run.run_id} from step {loop.step}", flush=True)
 
     checkpoints = {round(k * total_steps / sc.curve_points) for k in range(1, sc.curve_points + 1)}
     curve_seeds = cfg.eval_seeds("curve", sc.curve_episodes)
-    episodes, curve, diag_sums, diag_counts = [], [], {}, {}
-    eval_seconds = 0.0
 
     def write_csvs() -> None:
         pd.DataFrame(episodes, columns=["episode", "step", "ret", "length", "crashed", "mean_speed", "interventions",
@@ -177,16 +224,35 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
         diag_counts.clear()
         write_csvs()
 
-    start = time.perf_counter()
-    training_loop(agent, env, total_steps, seed=run.seed, on_step=on_step, on_episode=on_episode)
-    train_seconds = time.perf_counter() - start - eval_seconds
+    start, eval_before = time.perf_counter(), eval_seconds
+
+    def trained_seconds() -> float:
+        """Training time of the steps kept so far: earlier sessions plus this one, evaluation excluded."""
+        return train_before + (time.perf_counter() - start) - (eval_seconds - eval_before)
+
+    def on_step_end(s: LoopState) -> None:
+        if s.step not in checkpoints or s.step == total_steps:
+            return
+        # the loop state goes in as a dict: under `python -m src.train` its class would pickle as __main__.LoopState
+        _save_checkpoint(d, {"agent": agent, "env": env, "loop": vars(s), "episodes": episodes, "curve": curve,
+                             "diag_sums": diag_sums, "diag_counts": diag_counts, "eval_seconds": eval_seconds,
+                             "train_seconds": trained_seconds(), "resumes": resumes,
+                             "rng": {"random": random.getstate(), "numpy": np.random.get_state(),
+                                     "torch": torch.get_rng_state()}})
+
+    training_loop(agent, env, total_steps, seed=run.seed, on_step=on_step, on_episode=on_episode,
+                  on_step_end=on_step_end, state=loop)
+    train_seconds = trained_seconds()
     env.close()
     write_csvs()
     agent.save(d / "model.pt")
     timing = {"train_seconds": train_seconds, "eval_seconds": eval_seconds,
-              "steps_per_second": total_steps / train_seconds if train_seconds > 0 else float("nan")}
+              "steps_per_second": total_steps / train_seconds if train_seconds > 0 else float("nan"),
+              "resumes": resumes}
     (d / "timing.json").write_text(json.dumps(timing, indent=2), encoding="utf-8")
     (d / "DONE").write_text("", encoding="utf-8")
+    for name in (CHECKPOINT, CHECKPOINT + ".tmp"):
+        (d / name).unlink(missing_ok=True)
     return d
 
 
