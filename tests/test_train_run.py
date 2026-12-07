@@ -172,13 +172,17 @@ def test_interrupted_run_resumes_and_matches_an_uninterrupted_one(tiny_cfg, tmp_
 WITH_TTC = RunSpec("ddqn", "C", "medium", "none", "default", "kinematics", 0)
 
 
-@pytest.mark.parametrize("change", ["commit", "dirty_now", "dirty_then", "config", "versions"])
-def test_checkpoint_is_not_resumed_when_something_changed(tiny_cfg, tmp_path, monkeypatch, change):
+@pytest.mark.parametrize("change", ["commit", "dirty_now", "dirty_then", "unknown", "config", "versions"])
+def test_checkpoint_is_not_resumed_when_something_changed(tiny_cfg, tmp_path, monkeypatch, capsys, change):
     then = dict(CLEAN, dirty=True) if change == "dirty_then" else dict(CLEAN)
+    if change == "unknown":     # git could not be read, at the start and now: the code may have changed
+        then["commit"] = "unknown"
     monkeypatch.setattr(train_mod, "git_state", lambda: dict(then))
     d = interrupt(WITH_TTC, tiny_cfg, tmp_path)
     assert (d / "checkpoint.pt").exists()
-    now, cfg = dict(CLEAN), tiny_cfg
+    started = capsys.readouterr().out
+    assert (f"warning: {WITH_TTC.run_id}" in started) == (change in ("dirty_then", "unknown"))
+    now, cfg = dict(then) if change == "unknown" else dict(CLEAN), tiny_cfg
     if change == "commit":
         now["commit"] = "b" * 40
     if change == "dirty_now":
@@ -189,8 +193,25 @@ def test_checkpoint_is_not_resumed_when_something_changed(tiny_cfg, tmp_path, mo
         monkeypatch.setattr(train_mod, "library_versions", lambda: {**library_versions(), "torch": "0.0"})
     monkeypatch.setattr(train_mod, "git_state", lambda: dict(now))
     train_run(WITH_TTC, "test", cfg, tmp_path)
+    assert f"not resuming {WITH_TTC.run_id}: " in capsys.readouterr().out
     assert is_done(d) and json.loads((d / "timing.json").read_text())["resumes"] == 0
     assert json.loads((d / "config.json").read_text())["ttc_threshold"] == cfg.ttc_threshold
+
+
+@pytest.mark.parametrize("failing", ["save", "cleanup"])
+def test_a_failed_checkpoint_file_operation_does_not_stop_the_run(tiny_cfg, tmp_path, clean_git, monkeypatch,
+                                                                  capsys, failing):
+    """Antivirus or the indexer holding a fresh file, or a full disk: the run goes on without that checkpoint."""
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "The process cannot access the file because it is being used")
+
+    if failing == "save":
+        monkeypatch.setattr(train_mod.os, "replace", refuse)
+    else:
+        monkeypatch.setattr(train_mod.Path, "unlink", refuse)
+    d = train_run(RUN, "test", tiny_cfg, tmp_path)
+    assert is_done(d) and (d / "model.pt").exists() and (d / "timing.json").exists()
+    assert "warning: " in capsys.readouterr().out
 
 
 def test_leftover_temp_file_and_unreadable_checkpoint(tiny_cfg, tmp_path, clean_git):
