@@ -27,31 +27,49 @@ def make_agent(algo: str, obs_dim: int, n_actions: int, params: Mapping, total_s
     raise ValueError(f"unknown algorithm {algo!r}; expected 'ddqn' or 'ppo'")
 
 
+@dataclasses.dataclass
+class LoopState:
+    """Where the training loop stands: enough, with the agent and the env, to continue it exactly."""
+    step: int = 0                   # environment steps done
+    obs: np.ndarray | None = None   # None: the env has not been reset yet
+    episode: int = 0
+    ret: float = 0.0
+    length: int = 0
+    records: list = dataclasses.field(default_factory=list)
+
+
 def training_loop(agent, env, total_steps: int, seed: int, on_step: Callable[[int, dict], None] | None = None,
-                  on_episode: Callable[[dict], None] | None = None) -> None:
-    """Run `total_steps` environment steps. The env is seeded only at the first reset.
+                  on_episode: Callable[[dict], None] | None = None,
+                  on_step_end: Callable[[LoopState], None] | None = None, state: LoopState | None = None) -> None:
+    """Run environment steps until `state.step == total_steps`. The env is seeded only at the first reset.
 
     The agent always observes the action it proposed; reward and next state come from the executed action
-    (the shield, if any, is part of the environment).
+    (the shield, if any, is part of the environment). `on_step_end` sees the state once the step is complete,
+    the next observation included: a copy of the agent, the env and that state continues the run exactly.
     """
-    obs, _ = env.reset(seed=seed)
-    episode, ret, length, records = 0, 0.0, 0, []
-    for step in range(1, total_steps + 1):
-        action = agent.act(obs)
+    s = state if state is not None else LoopState()
+    if s.obs is None:
+        s.obs, _ = env.reset(seed=seed)
+    while s.step < total_steps:
+        s.step += 1
+        action = agent.act(s.obs)
         next_obs, reward, terminated, truncated, info = env.step(action)
-        diag = agent.observe(obs, action, reward, next_obs, terminated, truncated)
-        ret, length = ret + float(reward), length + 1
+        diag = agent.observe(s.obs, action, reward, next_obs, terminated, truncated)
+        s.ret, s.length = s.ret + float(reward), s.length + 1
         if "record" in info:
-            records.append(info["record"])
+            s.records.append(info["record"])
         if on_step is not None:
-            on_step(step, diag)
+            on_step(s.step, diag)
         if terminated or truncated:
             if on_episode is not None:
-                on_episode({"episode": episode, "step": step, "ret": ret, "length": length, "records": records})
-            episode, ret, length, records = episode + 1, 0.0, 0, []
-            obs, _ = env.reset()
+                on_episode({"episode": s.episode, "step": s.step, "ret": s.ret, "length": s.length,
+                            "records": s.records})
+            s.episode, s.ret, s.length, s.records = s.episode + 1, 0.0, 0, []
+            s.obs, _ = env.reset()
         else:
-            obs = next_obs
+            s.obs = next_obs
+        if on_step_end is not None:
+            on_step_end(s)
 
 
 def run_dir(results_root: Path, scale: str, run_id: str) -> Path:
