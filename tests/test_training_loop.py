@@ -1,10 +1,12 @@
+import pickle
+
 import numpy as np
 import pytest
 
 from src.envs import make_env as me
 from src.envs.make_env import EnvSpec, make_env
 from src.envs.record import IDLE, LANE_LEFT
-from src.train import make_agent, training_loop
+from src.train import LoopState, make_agent, training_loop
 
 EMPTY = {"vehicles_count": 0, "initial_lane_id": 1}
 
@@ -40,6 +42,31 @@ def test_callbacks_and_reset_at_the_time_limit(tiny_cfg):
     assert episodes[0]["ret"] == pytest.approx(sum(c[1] for c in spy.calls[:6]))
     assert [c[3] for c in spy.calls[:6]] == [False] * 5 + [True]
     assert not any(c[2] for c in spy.calls)
+
+
+def test_loop_continues_from_a_saved_state(tiny_cfg):
+    def fresh():
+        return Spy(IDLE), make_env(EnvSpec("medium", "default", False), tiny_cfg, overrides=EMPTY)
+
+    ref_spy, ref_env = fresh()
+    ref_episodes = []
+    training_loop(ref_spy, ref_env, 15, seed=0, on_episode=ref_episodes.append)
+
+    spy, env = fresh()
+    state, ends, episodes = LoopState(), [], []
+    training_loop(spy, env, 8, seed=0, on_episode=episodes.append, on_step_end=lambda s: ends.append(s.step),
+                  state=state)
+    assert ends == list(range(1, 9))
+    assert (state.step, state.episode, state.length, len(state.records)) == (8, 1, 2, 2)
+
+    spy, env, state = pickle.loads(pickle.dumps((spy, env, state)))
+    steps = []
+    training_loop(spy, env, 15, seed=0, on_step=lambda s, d: steps.append(s), on_episode=episodes.append,
+                  state=state)
+    assert steps == list(range(9, 16))
+    assert spy.calls == ref_spy.calls
+    key = lambda e: (e["episode"], e["step"], e["length"], e["ret"], len(e["records"]))
+    assert [key(e) for e in episodes] == [key(e) for e in ref_episodes]
 
 
 def test_make_agent(tiny_cfg):
