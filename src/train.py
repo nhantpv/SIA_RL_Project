@@ -132,20 +132,35 @@ def _save_checkpoint(d: Path, payload: dict) -> None:
     os.replace(tmp, d / CHECKPOINT)
 
 
-def _load_checkpoint(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> dict | None:
-    """The checkpoint of an unfinished run, or None unless it surely continues this run with this code."""
-    if not (d / CHECKPOINT).exists() or not config_matches(d, run, scale, cfg):
-        return None
+def _not_resumable(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> str | None:
+    """Why the checkpoint in `d` may not continue this run with this code, or None when it may."""
+    if not config_matches(d, run, scale, cfg):
+        return "the configuration changed"
     stored = json.loads((d / "config.json").read_text(encoding="utf-8"))
     now = git_state()
-    if stored["git_dirty"] or now["dirty"] or stored["git_commit"] != now["commit"]:
-        return None
+    if "unknown" in (stored["git_commit"], now["commit"]):
+        return "the code version is unknown (git could not be read)"
+    if stored["git_dirty"] or now["dirty"]:
+        return "the code has uncommitted changes, now or when the run started"
+    if stored["git_commit"] != now["commit"]:
+        return "the code changed since the run started"
     if stored["versions"] != library_versions():
+        return "the library versions changed"
+    return None
+
+
+def _load_checkpoint(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> dict | None:
+    """The checkpoint of an unfinished run, or None unless it surely continues this run with this code."""
+    if not (d / CHECKPOINT).exists():
         return None
-    try:
-        return torch.load(d / CHECKPOINT, weights_only=False)
-    except Exception:  # a file cut short or garbled by a crash can fail in many ways: train from the start
-        return None
+    reason = _not_resumable(d, run, scale, cfg)
+    if reason is None:
+        try:
+            return torch.load(d / CHECKPOINT, weights_only=False)
+        except Exception:  # a file cut short or garbled by a crash can fail in many ways: train from the start
+            reason = "the checkpoint cannot be read"
+    print(f"not resuming {run.run_id}: {reason}; training from the start", flush=True)
+    return None
 
 
 def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path = Path("results")) -> Path:
@@ -179,6 +194,9 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
                   "intervention_penalty": cfg.intervention_penalty, "versions": library_versions(),
                   "git_commit": state["commit"], "git_dirty": state["dirty"]}
         (d / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+        if state["dirty"] or state["commit"] == "unknown":
+            print(f"warning: {run.run_id} starts on uncommitted or unknown code: its checkpoints cannot be resumed",
+                  flush=True)
         loop, episodes, curve, diag_sums, diag_counts = LoopState(), [], [], {}, {}
         eval_seconds, train_before, resumes = 0.0, 0.0, 0
     else:
@@ -234,11 +252,14 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
         if s.step not in checkpoints or s.step == total_steps:
             return
         # the loop state goes in as a dict: under `python -m src.train` its class would pickle as __main__.LoopState
-        _save_checkpoint(d, {"agent": agent, "env": env, "loop": vars(s), "episodes": episodes, "curve": curve,
-                             "diag_sums": diag_sums, "diag_counts": diag_counts, "eval_seconds": eval_seconds,
-                             "train_seconds": trained_seconds(), "resumes": resumes,
-                             "rng": {"random": random.getstate(), "numpy": np.random.get_state(),
-                                     "torch": torch.get_rng_state()}})
+        payload = {"agent": agent, "env": env, "loop": vars(s), "episodes": episodes, "curve": curve,
+                   "diag_sums": diag_sums, "diag_counts": diag_counts, "eval_seconds": eval_seconds,
+                   "train_seconds": trained_seconds(), "resumes": resumes,
+                   "rng": {"random": random.getstate(), "numpy": np.random.get_state(), "torch": torch.get_rng_state()}}
+        try:
+            _save_checkpoint(d, payload)
+        except OSError as e:  # a file held by antivirus or the indexer, a full disk: train on, the last one stays
+            print(f"warning: {run.run_id}: checkpoint at step {s.step} not saved ({e})", flush=True)
 
     training_loop(agent, env, total_steps, seed=run.seed, on_step=on_step, on_episode=on_episode,
                   on_step_end=on_step_end, state=loop)
@@ -252,7 +273,10 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
     (d / "timing.json").write_text(json.dumps(timing, indent=2), encoding="utf-8")
     (d / "DONE").write_text("", encoding="utf-8")
     for name in (CHECKPOINT, CHECKPOINT + ".tmp"):
-        (d / name).unlink(missing_ok=True)
+        try:
+            (d / name).unlink(missing_ok=True)
+        except OSError as e:  # the run is finished: a leftover file costs only disk space
+            print(f"warning: {run.run_id}: {name} not removed ({e})", flush=True)
     return d
 
 
