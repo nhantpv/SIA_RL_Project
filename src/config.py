@@ -21,6 +21,8 @@ ENV_KEYS = ("base", "densities", "observations", "ttc_threshold", "ttc_extra_thr
 SHIELD_KEYS = ("variant", "ttc_emergency", "min_gap", "thw_faster", "thw_emergency")
 REWARD_KEYS = ("kind", "weights", "normalize")
 ALGO_KEYS = ("default", "variants")
+# Parameters an algorithm may set without its `default` naming them, with their smallest value; absent = old behaviour
+OPTIONAL_ALGO_PARAMS = {"ddqn": {"eps_decay_steps": 0, "updates_per_step": 1}, "ppo": {}}
 EXPERIMENTS_FILE_KEYS = ("decision_rule", "scales", "experiments")
 BLOCK_KEYS = ("algos", "rewards", "densities", "shield_train", "variants", "obs", "seeds")
 
@@ -34,6 +36,7 @@ class Scale:
     eval_episodes: int
     curve_points: int
     curve_episodes: int
+    snapshot_steps: tuple[int, ...] = ()     # steps at which the model weights are also saved
 
 
 @dataclass(frozen=True)
@@ -139,11 +142,18 @@ def _algos(raw: dict) -> dict:
         if algo not in ALGOS:
             _fail(f"unknown algorithm {algo!r}")
         _check_keys(a, ALGO_KEYS, algo)
-        for variant, params in (a.get("variants") or {}).items():
+        optional = OPTIONAL_ALGO_PARAMS[algo]
+        variants = a.get("variants") or {}
+        for variant, params in variants.items():
             _check_name(variant, "variant")
             if variant == "default":
                 _fail(f"{algo}: 'default' is reserved and cannot be a variant name")
-            _check_keys(params, a.get("default") or {}, f"{algo} variant {variant!r}")
+            _check_keys(params, {*(a.get("default") or {}), *optional}, f"{algo} variant {variant!r}")
+        for variant, params in [("default", a.get("default") or {}), *variants.items()]:
+            for key, smallest in optional.items():
+                value = params.get(key, smallest)
+                if not isinstance(value, int) or isinstance(value, bool) or value < smallest:
+                    _fail(f"{algo} {variant!r}: {key} must be a whole number >= {smallest}, got {value!r}")
         a.setdefault("variants", {})
     return raw
 
@@ -153,8 +163,14 @@ def _scales(raw: dict) -> dict[str, Scale]:
     for name, s in raw.items():
         _check_name(name, "scale")
         _check_keys(s, [f.name for f in fields(Scale) if f.name != "name"], f"scale {name!r}")
-        out[name] = Scale(name, s["total_steps"], tuple(s["seeds_main"]), tuple(s["seeds_sweep"]),
-                          int(s["eval_episodes"]), int(s["curve_points"]), int(s["curve_episodes"]))
+        snapshots = tuple(s.get("snapshot_steps") or ())
+        total = s["total_steps"]
+        if list(snapshots) != sorted(set(snapshots)) or any(
+                not isinstance(k, int) or k <= 0 or (total is not None and k >= total) for k in snapshots):
+            _fail(f"scale {name!r}: snapshot_steps must be increasing whole numbers between 0 and total_steps "
+                  f"(both excluded), got {list(snapshots)}")
+        out[name] = Scale(name, total, tuple(s["seeds_main"]), tuple(s["seeds_sweep"]),
+                          int(s["eval_episodes"]), int(s["curve_points"]), int(s["curve_episodes"]), snapshots)
     return out
 
 

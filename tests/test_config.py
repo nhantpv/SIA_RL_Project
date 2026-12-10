@@ -90,3 +90,43 @@ def test_live_configs_are_valid(live_cfg):
     for scale in live_cfg.scales:
         for exp in live_cfg.experiments:
             assert expand(live_cfg, exp, scale)
+
+
+def _spec_copy(tmp_path, file, old, new):
+    shutil.copytree("tests/fixtures/configs_spec", tmp_path / "c")
+    path = tmp_path / "c" / file
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    return tmp_path / "c"
+
+
+def test_ddqn_variants_may_set_the_optional_schedule_and_update_keys(tmp_path, cfg):
+    assert "eps_decay_steps" not in cfg.algo_params("ddqn", "default")
+    c = load_config(_spec_copy(tmp_path / "ok", "algos.yaml", "    timing: {}\n",
+                               "    timing: {}\n    cand: {eps_decay_steps: 30000, updates_per_step: 2}\n"))
+    params = c.algo_params("ddqn", "cand")
+    assert (params["eps_decay_steps"], params["updates_per_step"], params["lr"]) == (30000, 2, 5e-4)
+
+
+@pytest.mark.parametrize("variant", ["{updates_per_step: 0}", "{updates_per_step: 1.5}", "{eps_decay_steps: -1}",
+                                     "{eps_decay_steps: 0.3}"])
+def test_ddqn_optional_keys_must_be_whole_numbers_in_range(tmp_path, variant):
+    with pytest.raises(ValueError):
+        load_config(_spec_copy(tmp_path, "algos.yaml", "    timing: {}\n", f"    timing: {{}}\n    cand: {variant}\n"))
+
+
+def test_ppo_variants_may_not_set_the_ddqn_only_keys(tmp_path):
+    with pytest.raises(ValueError):
+        load_config(_spec_copy(tmp_path, "algos.yaml", "    clip0.3: {clip: 0.3}",
+                               "    clip0.3: {clip: 0.3}\n    cand: {updates_per_step: 2}"))
+
+
+def test_scale_snapshot_steps_are_optional_and_fall_inside_the_run(tmp_path, cfg):
+    assert cfg.scales["smoke"].snapshot_steps == ()
+    old = "smoke: {total_steps: 2000,"
+    c = load_config(_spec_copy(tmp_path / "ok", "experiments.yaml", old, old + " snapshot_steps: [500, 1000],"))
+    assert c.scales["smoke"].snapshot_steps == (500, 1000)
+    for i, bad in enumerate(["[0]", "[2000]", "[3000]", "[1000, 500]", "[500, 500]"]):
+        with pytest.raises(ValueError):
+            load_config(_spec_copy(tmp_path / str(i), "experiments.yaml", old, f"{old} snapshot_steps: {bad},"))
