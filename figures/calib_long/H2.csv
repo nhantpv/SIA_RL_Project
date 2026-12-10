@@ -1,0 +1,7 @@
+algo,reward,n,medium,high,diff,diff_lo,diff_hi,overlap
+ddqn,B,1,0.05,0.1,0.05,0.05,0.05,False
+ddqn,C,1,0.15,0.65,0.5,0.5,0.5,False
+ddqn,default,1,0.35,0.9,0.55,0.55,0.55,False
+ppo,B,1,0.0,0.15,0.15,0.15,0.15,False
+ppo,C,1,0.1,0.3,0.19999999999999998,0.19999999999999998,0.19999999999999998,False
+ppo,default,1,0.3,0.6,0.3,0.3,0.3,False

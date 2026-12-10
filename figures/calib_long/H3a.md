@@ -1,0 +1,26 @@
+| part   | algo   | reward   | test_density   |    off |     on |   shielded |   reward_B |   diff |   diff_lo |   diff_hi |   overlap |
+|:-------|:-------|:---------|:---------------|-------:|-------:|-----------:|-----------:|-------:|----------:|----------:|----------:|
+| i      | ddqn   | B        | high           |   0.1  |   0.1  |      nan   |     nan    |   0    |      0    |      0    |         1 |
+| i      | ddqn   | B        | low            |   0    |   0    |      nan   |     nan    |   0    |      0    |      0    |         1 |
+| i      | ddqn   | B        | medium         |   0.05 |   0.05 |      nan   |     nan    |   0    |      0    |      0    |         1 |
+| i      | ddqn   | C        | high           |   0.65 |   0.2  |      nan   |     nan    |  -0.45 |     -0.45 |     -0.45 |         0 |
+| i      | ddqn   | C        | low            |   0.1  |   0.1  |      nan   |     nan    |   0    |      0    |      0    |         1 |
+| i      | ddqn   | C        | medium         |   0.15 |   0.05 |      nan   |     nan    |  -0.1  |     -0.1  |     -0.1  |         0 |
+| i      | ddqn   | default  | high           |   0.9  |   0.3  |      nan   |     nan    |  -0.6  |     -0.6  |     -0.6  |         0 |
+| i      | ddqn   | default  | low            |   0.05 |   0    |      nan   |     nan    |  -0.05 |     -0.05 |     -0.05 |         0 |
+| i      | ddqn   | default  | medium         |   0.35 |   0    |      nan   |     nan    |  -0.35 |     -0.35 |     -0.35 |         0 |
+| i      | ppo    | B        | high           |   0.15 |   0.1  |      nan   |     nan    |  -0.05 |     -0.05 |     -0.05 |         0 |
+| i      | ppo    | B        | low            |   0.25 |   0    |      nan   |     nan    |  -0.25 |     -0.25 |     -0.25 |         0 |
+| i      | ppo    | B        | medium         |   0    |   0    |      nan   |     nan    |   0    |      0    |      0    |         1 |
+| i      | ppo    | C        | high           |   0.3  |   0.25 |      nan   |     nan    |  -0.05 |     -0.05 |     -0.05 |         0 |
+| i      | ppo    | C        | low            |   0.35 |   0    |      nan   |     nan    |  -0.35 |     -0.35 |     -0.35 |         0 |
+| i      | ppo    | C        | medium         |   0.1  |   0    |      nan   |     nan    |  -0.1  |     -0.1  |     -0.1  |         0 |
+| i      | ppo    | default  | high           |   0.6  |   0.3  |      nan   |     nan    |  -0.3  |     -0.3  |     -0.3  |         0 |
+| i      | ppo    | default  | low            |   0.25 |   0    |      nan   |     nan    |  -0.25 |     -0.25 |     -0.25 |         0 |
+| i      | ppo    | default  | medium         |   0.3  |   0    |      nan   |     nan    |  -0.3  |     -0.3  |     -0.3  |         0 |
+| ii     | ddqn   | default  | high           | nan    | nan    |        0.3 |       0.1  |   0.2  |      0.2  |      0.2  |       nan |
+| ii     | ddqn   | default  | low            | nan    | nan    |        0   |       0    |   0    |      0    |      0    |       nan |
+| ii     | ddqn   | default  | medium         | nan    | nan    |        0   |       0.05 |  -0.05 |     -0.05 |     -0.05 |       nan |
+| ii     | ppo    | default  | high           | nan    | nan    |        0.3 |       0.15 |   0.15 |      0.15 |      0.15 |       nan |
+| ii     | ppo    | default  | low            | nan    | nan    |        0   |       0.25 |  -0.25 |     -0.25 |     -0.25 |       nan |
+| ii     | ppo    | default  | medium         | nan    | nan    |        0   |       0    |   0    |      0    |      0    |       nan |
