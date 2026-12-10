@@ -1,0 +1,6 @@
+{
+  "train_seconds": 58220.24446589989,
+  "eval_seconds": 4242.956133500149,
+  "steps_per_second": 1.7176155977594854,
+  "resumes": 0
+}
