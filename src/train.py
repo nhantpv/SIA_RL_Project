@@ -119,6 +119,7 @@ def _numeric_mean(df: pd.DataFrame) -> dict:
 CHECKPOINT = "checkpoint.pt"
 SNAPSHOTS = "snapshots"
 TIMING_VARIANT = "timing"   # runs that measure speed: never checkpointed, an interrupted one trains again
+REPLACE_WAITS = (0.1, 0.5, 1.0, 2.0, 5.0)   # seconds between tries of the final rename, while another process holds it
 
 
 def snapshot_path(d: Path, step: int) -> Path:
@@ -129,16 +130,24 @@ def _write_atomically(path: Path, write: Callable) -> None:
     """Write through a temporary file, so a crash while writing leaves the previous version whole.
 
     fsync before the rename: after a blue screen, a renamed file whose data never reached the disk can be empty.
+    On Windows the antivirus or the indexer can hold a fresh file for a moment, so the rename is tried a few times.
     """
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "wb") as f:
         write(f)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    for wait in (*REPLACE_WAITS, None):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
-def _not_resumable(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> str | None:
+def _not_resumable(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig, versions: dict | None = None) -> str | None:
     """Why the checkpoint in `d` may not continue this run with this code, or None when it may."""
     if not config_matches(d, run, scale, cfg):
         return "the configuration changed"
@@ -146,13 +155,26 @@ def _not_resumable(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> str
     now = git_state()
     if "unknown" in (stored["git_commit"], now["commit"]):
         return "the code version is unknown (git could not be read)"
-    if stored["git_dirty"] or now["dirty"]:
-        return "the code has uncommitted changes, now or when the run started"
+    if stored["git_dirty"]:
+        return "the run started on uncommitted code"
+    if now["dirty"]:
+        return "the code has uncommitted changes now"
     if stored["git_commit"] != now["commit"]:
-        return "the code changed since the run started"
-    if stored["versions"] != library_versions():
-        return "the library versions changed"
+        return f"the code changed since the run started (started at {stored['git_commit']}, now {now['commit']})"
+    versions = library_versions() if versions is None else versions
+    changed = sorted(k for k in {*stored["versions"], *versions} if stored["versions"].get(k) != versions.get(k))
+    if changed:
+        return "the library versions changed (" + "; ".join(
+            f"{k} {stored['versions'].get(k)} then, {versions.get(k)} now" for k in changed) + ")"
     return None
+
+
+def checkpoint_problem(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig,
+                       versions: dict | None = None) -> str | None:
+    """Why the unfinished run in `d` cannot be resumed from its checkpoint; None when it has none or it can."""
+    if run.variant == TIMING_VARIANT or not (Path(d) / CHECKPOINT).exists():
+        return None
+    return _not_resumable(Path(d), run, scale, cfg, versions)
 
 
 def _load_checkpoint(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> dict | None:
@@ -170,7 +192,8 @@ def _load_checkpoint(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> d
         except Exception as e:  # a garbled file can fail in many ways
             reason = f"the checkpoint cannot be read ({type(e).__name__}: {e})"
     raise ValueError(f"cannot resume {run.run_id} from {d / CHECKPOINT}: {reason}. Run it with the code and "
-                     f"configuration it started with, or delete {d} to train it from the start")
+                     f"configuration it started with (git_commit and versions are in its config.json), or move {d} "
+                     f"to results/{scale}/superseded/ to give up its progress and train it from the start")
 
 
 def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path = Path("results")) -> Path:
@@ -261,12 +284,9 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
         return train_before + (time.perf_counter() - start) - (eval_seconds - eval_before)
 
     def on_step_end(s: LoopState) -> None:
-        if s.step in sc.snapshot_steps:
-            try:
-                snapshot_path(d, s.step).parent.mkdir(exist_ok=True)
-                _write_atomically(snapshot_path(d, s.step), agent.save)
-            except OSError as e:
-                print(f"warning: {run.run_id}: snapshot at step {s.step} not saved ({e})", flush=True)
+        if s.step in sc.snapshot_steps:   # if this fails the run stops, and a rerun resumes and writes it
+            snapshot_path(d, s.step).parent.mkdir(exist_ok=True)
+            _write_atomically(snapshot_path(d, s.step), agent.save)
         if not resumable or s.step not in checkpoints or s.step == total_steps:
             return
         # the loop state goes in as a dict: under `python -m src.train` its class would pickle as __main__.LoopState

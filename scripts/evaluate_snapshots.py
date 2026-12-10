@@ -6,7 +6,7 @@ from typing import Sequence
 
 from scripts.run_matrix import run_parallel
 from src.config import ProjectConfig, expand_many, load_config
-from src.eval.snapshot_eval import snapshot_eval_path
+from src.eval.snapshot_eval import snapshot_eval_status
 from src.train import is_done, run_dir
 
 
@@ -35,8 +35,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if unfinished:
         print("not finished training: " + ", ".join(unfinished))
         return 1
-    pending = [(r, s) for r, s in jobs
-               if not snapshot_eval_path(results, args.scale, args.seed_set, r, s).with_suffix(".json").exists()]
+    status = {(r, s): snapshot_eval_status(r, s, args.scale, args.seed_set, args.density, args.episodes, results)
+              for r, s in jobs}
+    stale = [job for job, st in status.items() if st == "stale"]
+    if stale:
+        for r, s in stale:
+            print(f"STALE {r} step {s}")
+        print(f"{len(stale)} evaluations in results/{args.scale}/eval_snapshots/{args.seed_set}/{args.density}/ were "
+              f"made with other weights or another episode count: move them (.csv and .json) away to redo them")
+        return 1
+    pending = [job for job, st in status.items() if st == "missing"]
     print(f"{len(pending)} pending, {len(jobs) - len(pending)} done", flush=True)
     commands = [(f"snap__{args.seed_set}__{r}__step{s}",
                  [sys.executable, "-m", "src.eval.snapshot_eval", "--scale", args.scale, "--run-id", r, "--step",

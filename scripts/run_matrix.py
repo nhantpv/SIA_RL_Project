@@ -7,10 +7,17 @@ from pathlib import Path
 from typing import Sequence
 
 from src.config import ProjectConfig, RunSpec, expand_many, load_config
-from src.train import config_matches, is_done, run_dir
+from src.provenance import git_state, library_versions
+from src.train import checkpoint_problem, config_matches, is_done, run_dir
 
 STALE_HELP = ("finished with a different configuration: move them to results/{scale}/superseded/, together with "
               "their evaluation files in results/{scale}/eval/, or restore the configuration")
+RESUME_HELP = ("cannot be resumed with this code and configuration: rerun with the code and configuration they "
+               "started with (git_commit and versions are in their config.json), or move them to "
+               "results/{scale}/superseded/ to give up their progress and train them from the start")
+UNCOMMITTED_HELP = ("the code under src/, scripts/, configs/ or requirements.txt has uncommitted changes, or git cannot "
+                    "be read: runs started now would save no checkpoint, so a crash would restart them. Commit first, "
+                    "or pass --allow-uncommitted")
 
 
 def run_parallel(commands: Sequence[tuple[str, list[str]]], jobs: int, log_dir: Path) -> dict[str, int]:
@@ -68,6 +75,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--config-dir", default="configs")
     parser.add_argument("--results", default="results")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--allow-uncommitted", action="store_true",
+                        help="start runs on uncommitted code (they save no checkpoint)")
     args = parser.parse_args(argv)
     cfg, results = load_config(args.config_dir), Path(args.results)
 
@@ -78,6 +87,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     pending = pending_runs(cfg, args.exp, args.scale, results)
     done = len(runs) - len(pending)
+    versions = library_versions()
+    blocked = [(r.run_id, problem) for r in pending
+               if (problem := checkpoint_problem(run_dir(results, args.scale, r.run_id), r, args.scale, cfg, versions))]
+    if blocked:
+        for run_id, problem in blocked:
+            print(f"CANNOT RESUME {run_id}: {problem}")
+        print(f"{len(blocked)} runs " + RESUME_HELP.format(scale=args.scale), flush=True)
+        return 1
+    state = git_state()
+    uncommitted = state["dirty"] or state["commit"] == "unknown"
+    if pending and uncommitted and not args.allow_uncommitted:
+        print(("warning: " if args.dry_run else "") + UNCOMMITTED_HELP, flush=True)
+        if not args.dry_run:
+            return 1
     if args.dry_run:
         for r in pending:
             print(r.run_id)
