@@ -10,3 +10,6 @@ results/smoke/
 results/test*/
 results/*/logs/
 figures/smoke/
+# a run's checkpoint and the temporary files behind every atomic write (*.pt above covers model and snapshots)
+checkpoint.pt
+*.pt.tmp

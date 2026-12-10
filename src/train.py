@@ -117,19 +117,25 @@ def _numeric_mean(df: pd.DataFrame) -> dict:
 
 
 CHECKPOINT = "checkpoint.pt"
+SNAPSHOTS = "snapshots"
+TIMING_VARIANT = "timing"   # runs that measure speed: never checkpointed, an interrupted one trains again
 
 
-def _save_checkpoint(d: Path, payload: dict) -> None:
-    """Write through a temporary file, so a crash while writing leaves the previous checkpoint whole.
+def snapshot_path(d: Path, step: int) -> Path:
+    return Path(d) / SNAPSHOTS / f"step_{step}.pt"
+
+
+def _write_atomically(path: Path, write: Callable) -> None:
+    """Write through a temporary file, so a crash while writing leaves the previous version whole.
 
     fsync before the rename: after a blue screen, a renamed file whose data never reached the disk can be empty.
     """
-    tmp = d / (CHECKPOINT + ".tmp")
+    tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "wb") as f:
-        torch.save(payload, f)
+        write(f)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, d / CHECKPOINT)
+    os.replace(tmp, path)
 
 
 def _not_resumable(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> str | None:
@@ -150,17 +156,21 @@ def _not_resumable(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> str
 
 
 def _load_checkpoint(d: Path, run: RunSpec, scale: str, cfg: ProjectConfig) -> dict | None:
-    """The checkpoint of an unfinished run, or None unless it surely continues this run with this code."""
+    """The checkpoint of an unfinished run, or None when it has none.
+
+    A checkpoint that cannot continue this run with this code and configuration stops the run with the reason:
+    nothing is deleted, so the run can still be resumed with the code and configuration it started with.
+    """
     if not (d / CHECKPOINT).exists():
         return None
     reason = _not_resumable(d, run, scale, cfg)
     if reason is None:
         try:
             return torch.load(d / CHECKPOINT, weights_only=False)
-        except Exception:  # a file cut short or garbled by a crash can fail in many ways: train from the start
-            reason = "the checkpoint cannot be read"
-    print(f"not resuming {run.run_id}: {reason}; training from the start", flush=True)
-    return None
+        except Exception as e:  # a garbled file can fail in many ways
+            reason = f"the checkpoint cannot be read ({type(e).__name__}: {e})"
+    raise ValueError(f"cannot resume {run.run_id} from {d / CHECKPOINT}: {reason}. Run it with the code and "
+                     f"configuration it started with, or delete {d} to train it from the start")
 
 
 def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path = Path("results")) -> Path:
@@ -170,7 +180,8 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
             return d
         raise ValueError(f"{run.run_id} finished with a different configuration: "
                          f"move it to results/{scale}/superseded/ or restore the configuration")
-    resumed = _load_checkpoint(d, run, scale, cfg) if d.exists() else None
+    resumable = run.variant != TIMING_VARIANT
+    resumed = _load_checkpoint(d, run, scale, cfg) if d.exists() and resumable else None
     if resumed is None and d.exists():
         shutil.rmtree(d)
     sc = cfg.scales[scale]
@@ -194,9 +205,10 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
                   "intervention_penalty": cfg.intervention_penalty, "versions": library_versions(),
                   "git_commit": state["commit"], "git_dirty": state["dirty"]}
         (d / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
-        if state["dirty"] or state["commit"] == "unknown":
-            print(f"warning: {run.run_id} starts on uncommitted or unknown code: its checkpoints cannot be resumed",
-                  flush=True)
+        if resumable and (state["dirty"] or state["commit"] == "unknown"):
+            resumable = False
+            print(f"warning: {run.run_id} starts on uncommitted or unknown code: no checkpoint is saved, so an "
+                  f"interrupted run trains again from the start", flush=True)
         loop, episodes, curve, diag_sums, diag_counts = LoopState(), [], [], {}, {}
         eval_seconds, train_before, resumes = 0.0, 0.0, 0
     else:
@@ -249,7 +261,13 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
         return train_before + (time.perf_counter() - start) - (eval_seconds - eval_before)
 
     def on_step_end(s: LoopState) -> None:
-        if s.step not in checkpoints or s.step == total_steps:
+        if s.step in sc.snapshot_steps:
+            try:
+                snapshot_path(d, s.step).parent.mkdir(exist_ok=True)
+                _write_atomically(snapshot_path(d, s.step), agent.save)
+            except OSError as e:
+                print(f"warning: {run.run_id}: snapshot at step {s.step} not saved ({e})", flush=True)
+        if not resumable or s.step not in checkpoints or s.step == total_steps:
             return
         # the loop state goes in as a dict: under `python -m src.train` its class would pickle as __main__.LoopState
         payload = {"agent": agent, "env": env, "loop": vars(s), "episodes": episodes, "curve": curve,
@@ -257,7 +275,7 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
                    "train_seconds": trained_seconds(), "resumes": resumes,
                    "rng": {"random": random.getstate(), "numpy": np.random.get_state(), "torch": torch.get_rng_state()}}
         try:
-            _save_checkpoint(d, payload)
+            _write_atomically(d / CHECKPOINT, lambda f: torch.save(payload, f))
         except OSError as e:  # a file held by antivirus or the indexer, a full disk: train on, the last one stays
             print(f"warning: {run.run_id}: checkpoint at step {s.step} not saved ({e})", flush=True)
 

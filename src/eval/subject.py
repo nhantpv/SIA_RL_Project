@@ -28,8 +28,9 @@ def eval_path(results_root: Path, scale: str, seed_set: str, subject: str) -> Pa
     return Path(results_root) / scale / "eval" / seed_set / f"{subject}.csv"
 
 
-def load_policy(subject: str, scale: str, cfg: ProjectConfig, results_root: Path) -> tuple[Policy, str, str]:
-    """Return (policy, reward name, observation name) for a baseline or a finished run."""
+def load_policy(subject: str, scale: str, cfg: ProjectConfig, results_root: Path,
+                model: Path | None = None) -> tuple[Policy, str, str]:
+    """Return (policy, reward name, observation name) for a baseline or a finished run (its model.pt by default)."""
     if subject.startswith(BASELINE_PREFIX):
         return make_baseline(subject[len(BASELINE_PREFIX):], cfg, seed=0), "default", "kinematics"
     run = RunSpec.from_run_id(subject)
@@ -41,7 +42,7 @@ def load_policy(subject: str, scale: str, cfg: ProjectConfig, results_root: Path
     obs_dim, n_actions = env.observation_space.shape[0], env.action_space.n
     env.close()
     agent = make_agent(run.algo, obs_dim, n_actions, stored["algo_params"], stored["total_steps"], run.seed)
-    agent.load(d / "model.pt")
+    agent.load(d / "model.pt" if model is None else model)
     return (lambda obs, _env: agent.greedy(obs)), run.reward, run.obs
 
 

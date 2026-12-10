@@ -1,5 +1,7 @@
+import copy
 import dataclasses
 import json
+import os
 import random
 import subprocess
 
@@ -137,52 +139,71 @@ def interrupt(run, cfg, root, step=150):
     return run_dir(root, "test", run.run_id)
 
 
+def weights(path):
+    return torch.load(path, weights_only=True)
+
+
+def assert_same_weights(a, b):
+    wa, wb = weights(a), weights(b)
+    assert wa.keys() == wb.keys()
+    for net in wa:
+        assert wa[net].keys() == wb[net].keys()
+        for k in wa[net]:
+            assert torch.equal(wa[net][k], wb[net][k]), (net, k)
+
+
 def assert_same_results(a, b):
     assert (a / "train_episodes.csv").read_text() == (b / "train_episodes.csv").read_text()
     ca, cb = (pd.read_csv(p / "curve.csv").drop(columns="infer_ms") for p in (a, b))
     pd.testing.assert_frame_equal(ca, cb)
-    ma, mb = (torch.load(p / "model.pt", weights_only=True) for p in (a, b))
-    assert ma.keys() == mb.keys()
-    for net in ma:
-        assert ma[net].keys() == mb[net].keys()
-        for k in ma[net]:
-            assert torch.equal(ma[net][k], mb[net][k]), (net, k)
+    assert_same_weights(a / "model.pt", b / "model.pt")
+    snaps = sorted(p.name for p in (a / "snapshots").glob("*.pt"))
+    assert snaps == sorted(p.name for p in (b / "snapshots").glob("*.pt"))
+    for name in snaps:
+        assert_same_weights(a / "snapshots" / name, b / "snapshots" / name)
+
+
+def with_scale(cfg, **changes):
+    return dataclasses.replace(cfg, scales={**cfg.scales, "test": dataclasses.replace(cfg.scales["test"], **changes)})
+
+
+def with_ddqn(cfg, **params):
+    algos = copy.deepcopy(cfg.algos)
+    algos["ddqn"]["default"].update(params)
+    return dataclasses.replace(cfg, algos=algos)
 
 
 RESUMED = [RUN, RunSpec("ppo", "default", "medium", "none", "default", "kinematics", 0),
-           RunSpec("ppo", "default", "mixed", "shield", "default", "kinematics", 0)]
+           RunSpec("ppo", "default", "mixed", "shield", "default", "kinematics", 0),
+           RunSpec("ddqn", "C", "mixed", "shield_pen", "default", "kinematics", 0)]
 
 
 @pytest.mark.parametrize("run", RESUMED, ids=lambda r: r.run_id)
 def test_interrupted_run_resumes_and_matches_an_uninterrupted_one(tiny_cfg, tmp_path, clean_git, capsys, run):
-    ref = train_run(run, "test", tiny_cfg, tmp_path / "ref")
-    d = interrupt(run, tiny_cfg, tmp_path / "cut")
-    assert (d / "checkpoint.pt").exists() and not is_done(d)
+    cfg = with_scale(tiny_cfg, snapshot_steps=(120,))   # written before the crash at 150, rewritten after resuming
+    ref = train_run(run, "test", cfg, tmp_path / "ref")
+    d = interrupt(run, cfg, tmp_path / "cut")
+    assert (d / "checkpoint.pt").exists() and (d / "snapshots" / "step_120.pt").exists() and not is_done(d)
     random.seed(123)            # a fresh process starts with other global random states
     np.random.seed(123)
     torch.manual_seed(123)
     capsys.readouterr()
-    train_run(run, "test", tiny_cfg, tmp_path / "cut")
+    train_run(run, "test", cfg, tmp_path / "cut")
     assert f"resuming {run.run_id} from step 100" in capsys.readouterr().out
     assert_same_results(ref, d)
     assert json.loads((d / "timing.json").read_text())["resumes"] == 1
-    assert {p.name for p in d.iterdir()} == FILES
+    assert {p.name for p in d.iterdir()} == FILES | {"snapshots"}
 
 
 WITH_TTC = RunSpec("ddqn", "C", "medium", "none", "default", "kinematics", 0)
 
 
-@pytest.mark.parametrize("change", ["commit", "dirty_now", "dirty_then", "unknown", "config", "versions"])
-def test_checkpoint_is_not_resumed_when_something_changed(tiny_cfg, tmp_path, monkeypatch, capsys, change):
-    then = dict(CLEAN, dirty=True) if change == "dirty_then" else dict(CLEAN)
-    if change == "unknown":     # git could not be read, at the start and now: the code may have changed
-        then["commit"] = "unknown"
-    monkeypatch.setattr(train_mod, "git_state", lambda: dict(then))
+@pytest.mark.parametrize("change", ["commit", "dirty_now", "config", "versions"])
+def test_checkpoint_of_other_code_or_configuration_is_refused_and_kept(tiny_cfg, tmp_path, monkeypatch, change):
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(CLEAN))
     d = interrupt(WITH_TTC, tiny_cfg, tmp_path)
-    assert (d / "checkpoint.pt").exists()
-    started = capsys.readouterr().out
-    assert (f"warning: {WITH_TTC.run_id}" in started) == (change in ("dirty_then", "unknown"))
-    now, cfg = dict(then) if change == "unknown" else dict(CLEAN), tiny_cfg
+    saved = (d / "checkpoint.pt").read_bytes()
+    now, cfg = dict(CLEAN), tiny_cfg
     if change == "commit":
         now["commit"] = "b" * 40
     if change == "dirty_now":
@@ -192,10 +213,54 @@ def test_checkpoint_is_not_resumed_when_something_changed(tiny_cfg, tmp_path, mo
     if change == "versions":
         monkeypatch.setattr(train_mod, "library_versions", lambda: {**library_versions(), "torch": "0.0"})
     monkeypatch.setattr(train_mod, "git_state", lambda: dict(now))
-    train_run(WITH_TTC, "test", cfg, tmp_path)
-    assert f"not resuming {WITH_TTC.run_id}: " in capsys.readouterr().out
+    with pytest.raises(ValueError, match=f"cannot resume {WITH_TTC.run_id}"):
+        train_run(WITH_TTC, "test", cfg, tmp_path)
+    assert (d / "checkpoint.pt").read_bytes() == saved and not is_done(d)
+
+
+@pytest.mark.parametrize("start", [dict(CLEAN, dirty=True), dict(CLEAN, commit="unknown")], ids=["dirty", "unknown"])
+def test_run_started_on_uncommitted_code_saves_no_checkpoint_and_restarts(tiny_cfg, tmp_path, monkeypatch, capsys,
+                                                                         start):
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(start))
+    d = interrupt(WITH_TTC, tiny_cfg, tmp_path)
+    assert not (d / "checkpoint.pt").exists()
+    assert f"warning: {WITH_TTC.run_id}" in capsys.readouterr().out
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(CLEAN))
+    train_run(WITH_TTC, "test", tiny_cfg, tmp_path)
     assert is_done(d) and json.loads((d / "timing.json").read_text())["resumes"] == 0
-    assert json.loads((d / "config.json").read_text())["ttc_threshold"] == cfg.ttc_threshold
+
+
+def test_unreadable_checkpoint_is_refused_and_kept(tiny_cfg, tmp_path, clean_git):
+    d = interrupt(RUN, tiny_cfg, tmp_path)
+    (d / "checkpoint.pt").write_bytes(b"not a checkpoint")
+    with pytest.raises(ValueError, match="cannot be read"):
+        train_run(RUN, "test", tiny_cfg, tmp_path)
+    assert (d / "checkpoint.pt").read_bytes() == b"not a checkpoint" and not is_done(d)
+
+
+def test_crash_while_writing_a_checkpoint_resumes_from_the_one_before(tiny_cfg, tmp_path, clean_git, capsys):
+    cfg = with_scale(tiny_cfg, curve_points=4)          # checkpoints at steps 50, 100 and 150
+    ref = train_run(RUN, "test", cfg, tmp_path / "ref")
+    real_fsync, calls = os.fsync, []
+
+    def half_written(fd):
+        calls.append(fd)
+        if len(calls) == 2:     # the step-100 checkpoint: half of it reaches the disk, then the machine goes down
+            os.ftruncate(fd, os.fstat(fd).st_size // 2)
+            raise Crash
+        real_fsync(fd)
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(train_mod.os, "fsync", half_written)
+        with pytest.raises(Crash):
+            train_run(RUN, "test", cfg, tmp_path / "cut")
+    d = run_dir(tmp_path / "cut", "test", RUN.run_id)
+    assert (d / "checkpoint.pt.tmp").exists() and (d / "checkpoint.pt").exists()
+    capsys.readouterr()
+    train_run(RUN, "test", cfg, tmp_path / "cut")
+    assert f"resuming {RUN.run_id} from step 50" in capsys.readouterr().out
+    assert_same_results(ref, d)
+    assert {p.name for p in d.iterdir()} == FILES
 
 
 @pytest.mark.parametrize("failing", ["save", "cleanup"])
@@ -214,17 +279,39 @@ def test_a_failed_checkpoint_file_operation_does_not_stop_the_run(tiny_cfg, tmp_
     assert "warning: " in capsys.readouterr().out
 
 
-def test_leftover_temp_file_and_unreadable_checkpoint(tiny_cfg, tmp_path, clean_git):
-    d = interrupt(RUN, tiny_cfg, tmp_path / "tmp_left")
-    (d / "checkpoint.pt.tmp").write_bytes(b"half-written")
-    train_run(RUN, "test", tiny_cfg, tmp_path / "tmp_left")
-    assert json.loads((d / "timing.json").read_text())["resumes"] == 1
-    assert {p.name for p in d.iterdir()} == FILES
+TIMING_RUN = RunSpec("ddqn", "default", "medium", "none", "timing", "kinematics", 0)
 
-    d = interrupt(RUN, tiny_cfg, tmp_path / "broken")
-    (d / "checkpoint.pt").write_bytes(b"not a checkpoint")
-    train_run(RUN, "test", tiny_cfg, tmp_path / "broken")
-    assert is_done(d) and json.loads((d / "timing.json").read_text())["resumes"] == 0
+
+def test_timing_run_saves_no_checkpoint_and_trains_again_from_the_start(tiny_cfg, tmp_path, clean_git):
+    ref = train_run(TIMING_RUN, "test", tiny_cfg, tmp_path / "ref")
+    d = interrupt(TIMING_RUN, tiny_cfg, tmp_path / "cut")
+    assert not (d / "checkpoint.pt").exists()
+    train_run(TIMING_RUN, "test", tiny_cfg, tmp_path / "cut")
+    assert_same_results(ref, d)
+    assert json.loads((d / "timing.json").read_text())["resumes"] == 0
+
+
+@pytest.mark.parametrize("run", RESUMED[:2], ids=lambda r: r.algo)
+def test_a_run_of_2n_steps_passes_through_the_run_of_n_steps(tiny_cfg, tmp_path, run):
+    """Same seed: the weights at step N and every common curve row equal those of a run that stops at N."""
+    cfg = with_ddqn(tiny_cfg, eps_decay_steps=30)
+    short = train_run(run, "test", with_scale(cfg, total_steps=100, curve_points=2), tmp_path / "short")
+    long = train_run(run, "test", with_scale(cfg, total_steps=200, curve_points=4, snapshot_steps=(100,)),
+                     tmp_path / "long")
+    assert sorted(p.name for p in (long / "snapshots").iterdir()) == ["step_100.pt"]
+    assert_same_weights(short / "model.pt", long / "snapshots" / "step_100.pt")
+    cs, cl = (pd.read_csv(p / "curve.csv").drop(columns="infer_ms") for p in (short, long))
+    assert list(cs["step"]) == [50, 100] and list(cl["step"]) == [50, 100, 150, 200]
+    pd.testing.assert_frame_equal(cs, cl[cl["step"] <= 100])
+    es, el = (pd.read_csv(p / "train_episodes.csv") for p in (short, long))
+    pd.testing.assert_frame_equal(es, el[el["step"] <= 100])
+
+
+def test_without_eps_decay_steps_ddqn_depends_on_the_run_length(tiny_cfg, tmp_path):
+    short = train_run(RUN, "test", with_scale(tiny_cfg, total_steps=100, curve_points=2), tmp_path / "short")
+    long = train_run(RUN, "test", with_scale(tiny_cfg, total_steps=200, curve_points=4), tmp_path / "long")
+    cs, cl = (pd.read_csv(p / "curve.csv") for p in (short, long))
+    assert list(cs["diag_epsilon"]) != list(cl["diag_epsilon"][:2])
 
 
 def test_cli(tmp_path):
