@@ -29,3 +29,5 @@ experiments:
   CAL:
     - {algos: [ddqn, ppo], rewards: [default, B, C, B_scale, C_scale], seeds: [0]}
     - {algos: [ddqn, ppo], rewards: [default], shield_train: [shield, shield_pen], seeds: [0]}
+  CAL2:
+    - {algos: [ddqn, ppo], rewards: [default], variants: [cand1, cand2, cand3], seeds: [0]}
