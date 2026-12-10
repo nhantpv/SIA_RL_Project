@@ -1,11 +1,22 @@
 import shutil
 import sys
 
+import pytest
+
+import src.train as train_mod
 from scripts import evaluate_matrix, run_matrix
 from scripts.evaluate_matrix import subjects
 from scripts.run_matrix import pending_runs, run_parallel
 
 CFG = ["--config-dir", "tests/fixtures/configs"]
+CLEAN = {"commit": "a" * 40, "dirty": False}
+
+
+@pytest.fixture(autouse=True)
+def clean_tree(monkeypatch):
+    """run_matrix refuses uncommitted code; these tests must not depend on the state of the developer's tree."""
+    monkeypatch.setattr(run_matrix, "git_state", lambda: dict(CLEAN))
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(CLEAN))
 
 
 def test_run_parallel_returns_exit_codes_and_writes_logs(tmp_path):
@@ -102,3 +113,40 @@ def test_stale_runs_block_training_and_evaluation(tmp_path, capsys):
     assert run_matrix.main(args + ["--exp", "ONE", "--dry-run"]) == 1
     assert evaluate_matrix.main(args) == 1
     assert not (results / "test" / "eval").exists()
+
+
+@pytest.mark.parametrize("state", [dict(CLEAN, dirty=True), dict(CLEAN, commit="unknown")], ids=["dirty", "unknown"])
+def test_training_refuses_uncommitted_code_unless_allowed(tmp_path, monkeypatch, capsys, state):
+    monkeypatch.setattr(run_matrix, "git_state", lambda: dict(state))
+    args = ["--scale", "test", "--exp", "ONE", "--jobs", "1", "--results", str(tmp_path), *CFG]
+    assert run_matrix.main(args) == 1
+    assert "no checkpoint" in capsys.readouterr().out and not (tmp_path / "test" / "runs").exists()
+    assert run_matrix.main(args + ["--dry-run"]) == 0
+    assert run_matrix.main(args + ["--allow-uncommitted"]) == 0
+
+
+def test_runs_that_cannot_resume_are_listed_before_anything_starts(tiny_cfg, tmp_path, monkeypatch, capsys):
+    from src.config import RunSpec
+    run = RunSpec.from_run_id("ddqn__default__medium__none__default__kinematics__s0")
+    real = train_mod.training_loop
+
+    def loop(*a, on_step_end=None, **k):
+        def end(s):
+            on_step_end(s)
+            if s.step == 150:
+                raise KeyboardInterrupt
+        return real(*a, on_step_end=end, **k)
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(train_mod, "training_loop", loop)
+        with pytest.raises(KeyboardInterrupt):
+            train_mod.train_run(run, "test", tiny_cfg, tmp_path)
+    monkeypatch.setattr(run_matrix, "git_state", lambda: dict(CLEAN, commit="b" * 40))
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(CLEAN, commit="b" * 40))
+    args = ["--scale", "test", "--exp", "ONE", "--jobs", "1", "--results", str(tmp_path), *CFG]
+    capsys.readouterr()
+    assert run_matrix.main(args + ["--dry-run"]) == 1
+    out = capsys.readouterr().out
+    assert f"CANNOT RESUME {run.run_id}: the code changed" in out and "superseded" in out
+    assert run_matrix.main(args) == 1
+    assert (tmp_path / "test" / "runs" / run.run_id / "checkpoint.pt").exists()

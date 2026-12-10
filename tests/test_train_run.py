@@ -264,8 +264,8 @@ def test_crash_while_writing_a_checkpoint_resumes_from_the_one_before(tiny_cfg, 
 
 
 @pytest.mark.parametrize("failing", ["save", "cleanup"])
-def test_a_failed_checkpoint_file_operation_does_not_stop_the_run(tiny_cfg, tmp_path, clean_git, monkeypatch,
-                                                                  capsys, failing):
+def test_a_failed_checkpoint_file_operation_does_not_stop_the_run(tiny_cfg, tmp_path, clean_git, no_wait,
+                                                                  monkeypatch, capsys, failing):
     """Antivirus or the indexer holding a fresh file, or a full disk: the run goes on without that checkpoint."""
     def refuse(*args, **kwargs):
         raise PermissionError(13, "The process cannot access the file because it is being used")
@@ -277,6 +277,65 @@ def test_a_failed_checkpoint_file_operation_does_not_stop_the_run(tiny_cfg, tmp_
     d = train_run(RUN, "test", tiny_cfg, tmp_path)
     assert is_done(d) and (d / "model.pt").exists() and (d / "timing.json").exists()
     assert "warning: " in capsys.readouterr().out
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    monkeypatch.setattr(train_mod.time, "sleep", lambda s: None)
+
+
+def refuse_replace(monkeypatch, times, only=""):
+    """os.replace fails `times` times (only for targets whose name contains `only`), as a file the antivirus holds."""
+    real, failures = os.replace, []
+
+    def replace(src, dst):
+        if only in str(dst) and len(failures) < times:
+            failures.append(dst)
+            raise PermissionError(32, "The process cannot access the file because it is being used")
+        return real(src, dst)
+
+    monkeypatch.setattr(train_mod.os, "replace", replace)
+    return failures
+
+
+def test_a_briefly_locked_file_is_written_after_a_few_tries(tiny_cfg, tmp_path, clean_git, no_wait, monkeypatch,
+                                                           capsys):
+    cfg = with_scale(tiny_cfg, snapshot_steps=(120,))
+    failures = refuse_replace(monkeypatch, 3)
+    d = train_run(RUN, "test", cfg, tmp_path)
+    assert len(failures) == 3 and (d / "snapshots" / "step_120.pt").exists()
+    assert "warning" not in capsys.readouterr().out
+
+
+def test_a_snapshot_that_cannot_be_written_stops_the_run_and_a_rerun_writes_it(tiny_cfg, tmp_path, clean_git,
+                                                                              no_wait):
+    cfg = with_scale(tiny_cfg, snapshot_steps=(120,))
+    ref = train_run(RUN, "test", cfg, tmp_path / "ref")
+    with pytest.MonkeyPatch.context() as m:
+        refuse_replace(m, 1000, only="step_120")
+        with pytest.raises(PermissionError):
+            train_run(RUN, "test", cfg, tmp_path / "cut")
+    d = run_dir(tmp_path / "cut", "test", RUN.run_id)
+    assert (d / "checkpoint.pt").exists() and not is_done(d)
+    train_run(RUN, "test", cfg, tmp_path / "cut")
+    assert_same_results(ref, d)
+
+
+def test_refusal_names_what_differs_and_points_away_from_deleting(tiny_cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(CLEAN))
+    d = interrupt(WITH_TTC, tiny_cfg, tmp_path)
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(CLEAN, commit="b" * 40))
+    monkeypatch.setattr(train_mod, "library_versions", lambda: {**library_versions(), "torch": "0.0"})
+    with pytest.raises(ValueError) as e:
+        train_run(WITH_TTC, "test", tiny_cfg, tmp_path)
+    msg = str(e.value)
+    assert "a" * 40 in msg and "b" * 40 in msg and "superseded" in msg and "delete" not in msg
+    assert train_mod.checkpoint_problem(d, WITH_TTC, "test", tiny_cfg) is not None
+    monkeypatch.setattr(train_mod, "git_state", lambda: dict(CLEAN))
+    monkeypatch.setattr(train_mod, "library_versions", library_versions)
+    assert train_mod.checkpoint_problem(d, WITH_TTC, "test", tiny_cfg) is None
+    assert "torch" in train_mod.checkpoint_problem(
+        d, WITH_TTC, "test", tiny_cfg, versions={**library_versions(), "torch": "0.0"})
 
 
 TIMING_RUN = RunSpec("ddqn", "default", "medium", "none", "timing", "kinematics", 0)
