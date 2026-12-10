@@ -1,0 +1,7 @@
+algo,reward,density,n_seeds,low_iqm,low_lo,low_hi,medium_iqm,medium_lo,medium_hi,high_iqm,high_lo,high_hi
+ddqn,B,medium,1,0.0,0.0,0.0,0.05,0.05,0.05,0.1,0.1,0.1
+ddqn,C,medium,1,0.1,0.1,0.1,0.15,0.15,0.15,0.65,0.65,0.65
+ddqn,default,medium,1,0.05,0.05,0.05,0.35,0.35,0.35,0.9,0.9,0.9
+ppo,B,medium,1,0.25,0.25,0.25,0.0,0.0,0.0,0.15,0.15,0.15
+ppo,C,medium,1,0.35,0.35,0.35,0.1,0.1,0.1,0.3,0.3,0.3
+ppo,default,medium,1,0.25,0.25,0.25,0.3,0.3,0.3,0.6,0.6,0.6
