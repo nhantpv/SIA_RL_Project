@@ -24,7 +24,9 @@ def ddqn_target(q_online_next: Tensor, q_target_next: Tensor, reward: Tensor, te
 
 
 def epsilon_at(step: int, total_steps: int, params: Mapping) -> float:
-    horizon = params["eps_fraction"] * total_steps
+    """Linear decay from eps_start to eps_end over `eps_decay_steps` steps when set, else over a fraction of the run."""
+    decay_steps = params.get("eps_decay_steps")
+    horizon = decay_steps if decay_steps is not None else params["eps_fraction"] * total_steps
     if horizon <= 0 or step >= horizon:
         return float(params["eps_end"])
     return float(params["eps_start"] + (params["eps_end"] - params["eps_start"]) * step / horizon)
@@ -86,17 +88,21 @@ class DDQNAgent:
         diag = {}
         p = self.params
         if self.steps >= p["learning_starts"]:
-            b = self.buffer.sample(p["batch_size"])
-            q = self.q_net(b["obs"]).gather(1, b["action"][:, None]).squeeze(1)
-            with torch.no_grad():
-                target = ddqn_target(self.q_net(b["next_obs"]), self.target_net(b["next_obs"]), b["reward"],
-                                     b["terminated"], p["gamma"])
-            loss = F.smooth_l1_loss(q, target)
-            self.optimizer.zero_grad()
-            loss.backward()
-            nn.utils.clip_grad_norm_(self.q_net.parameters(), p["max_grad_norm"])
-            self.optimizer.step()
-            diag = {"loss": float(loss.item()), "q_mean": float(q.mean().item()),
+            losses, q_means = [], []
+            for _ in range(p.get("updates_per_step", 1)):
+                b = self.buffer.sample(p["batch_size"])
+                q = self.q_net(b["obs"]).gather(1, b["action"][:, None]).squeeze(1)
+                with torch.no_grad():
+                    target = ddqn_target(self.q_net(b["next_obs"]), self.target_net(b["next_obs"]), b["reward"],
+                                         b["terminated"], p["gamma"])
+                loss = F.smooth_l1_loss(q, target)
+                self.optimizer.zero_grad()
+                loss.backward()
+                nn.utils.clip_grad_norm_(self.q_net.parameters(), p["max_grad_norm"])
+                self.optimizer.step()
+                losses.append(float(loss.item()))
+                q_means.append(float(q.mean().item()))
+            diag = {"loss": sum(losses) / len(losses), "q_mean": sum(q_means) / len(q_means),
                     "epsilon": epsilon_at(self.steps, self.total_steps, p)}
         if self.steps % p["target_update"] == 0:
             self.target_net.load_state_dict(self.q_net.state_dict())

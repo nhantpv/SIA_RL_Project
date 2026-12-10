@@ -95,3 +95,31 @@ def test_save_load_roundtrip(tmp_path):
 def test_same_seed_gives_the_same_agent():
     a, b = make(seed=3), make(seed=3)
     assert feed(a, 60, np.random.default_rng(0)) == feed(b, 60, np.random.default_rng(0))
+
+
+def test_eps_decay_steps_replaces_the_fraction_of_the_run():
+    p = {**PARAMS, "eps_decay_steps": 30}
+    for total in (100, 1000, 200_000):
+        assert epsilon_at(0, total, p) == 1.0
+        assert epsilon_at(15, total, p) == pytest.approx(0.525)
+        assert epsilon_at(30, total, p) == pytest.approx(0.05)
+    # 30 000 steps and 0.3 x 100 000 give the same schedule, number for number
+    q = {**PARAMS, "eps_decay_steps": 30_000}
+    assert all(epsilon_at(s, 100_000, q) == epsilon_at(s, 100_000, PARAMS) for s in range(0, 40_000, 7))
+
+
+def test_one_update_per_step_is_the_default_and_more_updates_take_more_gradient_steps():
+    def run(params):
+        agent = DDQNAgent(obs_dim=4, n_actions=3, params=params, total_steps=1000, seed=0)
+        return agent, feed(agent, 60, np.random.default_rng(0))
+
+    def adam_steps(agent):
+        return int(next(iter(agent.optimizer.state.values()))["step"])
+
+    base, base_diags = run(PARAMS)
+    one, one_diags = run({**PARAMS, "updates_per_step": 1})
+    assert one_diags == base_diags
+    assert all(torch.equal(a, b) for a, b in zip(base.q_net.parameters(), one.q_net.parameters()))
+    four, four_diags = run({**PARAMS, "updates_per_step": 4})
+    assert adam_steps(base) == 60 - 32 + 1 and adam_steps(four) == 4 * (60 - 32 + 1)
+    assert set(four_diags[-1]) == {"loss", "q_mean", "epsilon"}
