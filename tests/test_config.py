@@ -130,3 +130,22 @@ def test_scale_snapshot_steps_are_optional_and_fall_inside_the_run(tmp_path, cfg
     for i, bad in enumerate(["[0]", "[2000]", "[3000]", "[1000, 500]", "[500, 500]"]):
         with pytest.raises(ValueError):
             load_config(_spec_copy(tmp_path / str(i), "experiments.yaml", old, f"{old} snapshot_steps: {bad},"))
+
+
+@pytest.mark.parametrize("old,new", [
+    ("    max_grad_norm: 10.0\n", "    max_grad_norm: 10.0\n    update_per_step: 4\n"),     # ddqn typo
+    ("    max_grad_norm: 10.0\n", "    max_grad_norm: 10.0\n    eps_decay_step: 30000\n"),  # ddqn typo
+    ("    vf_coef: 0.5\n", "    vf_coef: 0.5\n    vf_coeff: 0.5\n"),                          # ppo unknown key
+    ("    target_update: 500\n", ""),                                                         # ddqn key missing
+    ("    lam: 0.95\n", ""),                                                                  # ppo key missing
+])
+def test_algorithm_defaults_must_hold_exactly_the_known_keys(tmp_path, old, new):
+    with pytest.raises(ValueError):
+        load_config(_spec_copy(tmp_path, "algos.yaml", old, new))
+
+
+@pytest.mark.parametrize("config_dir", ["configs", "tests/fixtures/configs", "tests/fixtures/configs_spec",
+                                        "results/calib/configs", "results/calib_long/configs",
+                                        "results/calib_T/configs"])
+def test_current_and_archived_configurations_still_load(config_dir):
+    assert load_config(config_dir).algos["ddqn"]["default"]["lr"] > 0

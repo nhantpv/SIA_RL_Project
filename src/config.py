@@ -21,6 +21,13 @@ ENV_KEYS = ("base", "densities", "observations", "ttc_threshold", "ttc_extra_thr
 SHIELD_KEYS = ("variant", "ttc_emergency", "min_gap", "thw_faster", "thw_emergency")
 REWARD_KEYS = ("kind", "weights", "normalize")
 ALGO_KEYS = ("default", "variants")
+# Parameters every algorithm's `default` must set; besides these it may set only the optional ones below
+REQUIRED_ALGO_PARAMS = {
+    "ddqn": ("lr", "gamma", "eps_start", "eps_end", "eps_fraction", "buffer_size", "batch_size", "learning_starts",
+             "target_update", "hidden", "max_grad_norm"),
+    "ppo": ("lr", "gamma", "lam", "clip", "n_steps", "n_epochs", "minibatch_size", "ent_coef", "vf_coef",
+            "max_grad_norm", "hidden"),
+}
 # Parameters an algorithm may set without its `default` naming them, with their smallest value; absent = old behaviour
 OPTIONAL_ALGO_PARAMS = {"ddqn": {"eps_decay_steps": 0, "updates_per_step": 1}, "ppo": {}}
 EXPERIMENTS_FILE_KEYS = ("decision_rule", "scales", "experiments")
@@ -143,6 +150,11 @@ def _algos(raw: dict) -> dict:
             _fail(f"unknown algorithm {algo!r}")
         _check_keys(a, ALGO_KEYS, algo)
         optional = OPTIONAL_ALGO_PARAMS[algo]
+        default = a.get("default") or {}
+        _check_keys(default, {*REQUIRED_ALGO_PARAMS[algo], *optional}, f"{algo} default")
+        missing = sorted(set(REQUIRED_ALGO_PARAMS[algo]) - set(default))
+        if missing:
+            _fail(f"{algo} default: missing key(s) {', '.join(map(repr, missing))}")
         variants = a.get("variants") or {}
         for variant, params in variants.items():
             _check_name(variant, "variant")
