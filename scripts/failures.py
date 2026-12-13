@@ -44,12 +44,22 @@ def build_failures(evals: pd.DataFrame, existing: pd.DataFrame | None = None) ->
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scale", required=True)
-    parser.add_argument("--seed-set", default="final")
+    parser.add_argument("--seed-set", default="final", choices=["final", "select", "calib"])
     parser.add_argument("--results", default="results")
     args = parser.parse_args(argv)
     path = Path(args.results) / args.scale / "failures.csv"
+    evals = load_eval(Path(args.results), args.scale, args.seed_set)
+    if evals.empty:
+        print(f"no evaluations in {Path(args.results) / args.scale / 'eval' / args.seed_set}; {path} left as it was")
+        return 1
     existing = pd.read_csv(path, keep_default_na=False) if path.exists() else None
-    table = build_failures(load_eval(Path(args.results), args.scale, args.seed_set), existing)
+    table = build_failures(evals, existing)
+    if existing is not None:
+        lost = int((existing["category"] != "").sum()) - int((table["category"] != "").sum())
+        if lost > 0:
+            print(f"{lost} filled-in categories in {path} have no crash episode in the {args.seed_set!r} evaluations; "
+                  f"nothing written (move the file away to start a new one)")
+            return 1
     path.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(path, index=False)
     print(f"{len(table)} crash episodes written to {path}; {int((table['category'] != '').sum())} already categorised")

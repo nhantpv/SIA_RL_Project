@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from scripts.failures import FAILURE_COLUMNS, build_failures, main, suggest_category
 from src.eval.aggregate import load_eval
@@ -38,3 +39,39 @@ def test_cli_preserves_the_user_column_across_reruns(tmp_path, cfg):
     table.to_csv(path, index=False)
     assert main(args) == 0
     assert pd.read_csv(path, keep_default_na=False)["category"].tolist().count("checked on video") == 1
+
+
+def _labelled_failures(tmp_path, cfg, seed_sets):
+    write_synthetic_results(tmp_path, "smoke", cfg, exps=["E1_P0"], seed_sets=seed_sets, values=crashes_at_high)
+    args = ["--scale", "smoke", "--results", str(tmp_path)]
+    assert main(args) == 0
+    path = tmp_path / "smoke" / "failures.csv"
+    table = pd.read_csv(path, keep_default_na=False)
+    table.loc[0, "category"] = "checked on video"
+    table.to_csv(path, index=False)
+    return args, path, path.read_bytes()
+
+
+def test_cli_refuses_a_seed_set_whose_table_would_drop_filled_in_labels(tmp_path, cfg, capsys):
+    args, path, before = _labelled_failures(tmp_path, cfg, ("final", "select"))
+    capsys.readouterr()
+    assert main(args + ["--seed-set", "select"]) != 0
+    assert path.read_bytes() == before
+    assert capsys.readouterr().out.startswith("1 filled-in")
+
+
+def test_cli_refuses_to_write_when_there_are_no_evaluations(tmp_path, cfg):
+    args, path, before = _labelled_failures(tmp_path, cfg, ("final",))
+    assert main(args + ["--seed-set", "calib"]) != 0
+    assert path.read_bytes() == before
+    empty = tmp_path / "empty"
+    assert main(["--scale", "smoke", "--results", str(empty)]) != 0
+    assert not (empty / "smoke" / "failures.csv").exists()
+
+
+def test_cli_rejects_an_unknown_seed_set_without_touching_the_file(tmp_path, cfg):
+    args, path, before = _labelled_failures(tmp_path, cfg, ("final",))
+    with pytest.raises(SystemExit) as stop:
+        main(args + ["--seed-set", "finall"])
+    assert stop.value.code != 0
+    assert path.read_bytes() == before
