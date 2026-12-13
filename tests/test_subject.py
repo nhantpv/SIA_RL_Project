@@ -6,7 +6,10 @@ import pytest
 
 from src.config import RunSpec
 from src.eval.evaluate import episode_columns
-from src.eval.subject import baseline_subjects, eval_path, evaluate_subject, main
+from src.agents.baselines import make_baseline
+from src.envs.make_env import EnvSpec
+from src.eval.evaluate import evaluate
+from src.eval.subject import baseline_subjects, curve_levels, eval_path, evaluate_subject, main
 from src.train import train_run
 
 RUN = RunSpec("ppo", "B", "medium", "none", "default", "kinematics", 0)
@@ -58,3 +61,15 @@ def test_cli(tmp_path):
     assert main(args) == 0
     assert eval_path(tmp_path, "test", "final", "baseline__slower").with_suffix(".json").exists()
     assert baseline_subjects() == ["baseline__random", "baseline__idle", "baseline__slower", "baseline__ttc_rule"]
+
+
+def test_curve_levels_score_the_two_baselines_like_a_learning_curve_point(tiny_cfg):
+    """Same seeds and episode count as the curves (`curve` set, curve_episodes), medium density, no shield."""
+    levels = curve_levels(tiny_cfg, "test")
+    assert set(levels) == {"ttc_rule", "idle"}
+    seeds = [2_000_000, 2_000_001]
+    assert tiny_cfg.eval_seeds("curve", tiny_cfg.scales["test"].curve_episodes) == seeds
+    for name, level in levels.items():
+        df = evaluate(make_baseline(name, tiny_cfg, seed=0), EnvSpec("medium", "default", False, "kinematics"),
+                      tiny_cfg, seeds)
+        assert level == pytest.approx(float(df["return_default"].mean()))

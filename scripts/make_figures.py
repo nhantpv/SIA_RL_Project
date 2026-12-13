@@ -12,7 +12,7 @@ from src.eval import hypotheses as H
 from src.eval import tables as T
 from src.eval.aggregate import (commit_sets, load_curves, load_eval, load_run_meta, load_train_episodes,
                                 per_run)
-from src.eval.subject import stale_evaluations
+from src.eval.subject import curve_levels, stale_evaluations
 
 ITEMS = ("F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "T0", "T1", "T2", "T3", "T4", "T5", "T6", "H")
 MEDIUM = "no main runs evaluated at test density medium without shield"
@@ -31,6 +31,20 @@ REASONS = {
     "T3": "no finished training runs",
     "T4": "failures.csv not found: run scripts.failures",
 }
+
+
+def _levels(results_root: Path, scale: str, cfg: ProjectConfig) -> dict[str, float]:
+    """T3's levels, measured once for a results folder (a few minutes of simulation) and kept in it."""
+    path = Path(results_root) / scale / "curve_levels.json"
+    episodes = cfg.scales[scale].curve_episodes
+    if path.exists():
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if stored["curve_episodes"] == episodes:
+            return stored["levels"]
+    levels = curve_levels(cfg, scale)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"curve_episodes": episodes, "levels": levels}, indent=2), encoding="utf-8")
+    return levels
 
 
 def build_all(scale: str, cfg: ProjectConfig, results_root: Path, out_root: Path, seed_set: str = "final") -> dict:
@@ -64,7 +78,7 @@ def build_all(scale: str, cfg: ProjectConfig, results_root: Path, out_root: Path
         "T0": T.t0(runs, select_runs, cfg) if not select_runs.empty else pd.DataFrame(),
         "T1": T.t1(runs, cfg),
         "T2": T.t2(runs, cfg),
-        "T3": T.t3(run_meta, runs, curves, cfg),
+        "T3": T.t3(run_meta, runs, curves, cfg, _levels(results_root, scale, cfg) if not run_meta.empty else None),
         "T4": T.t4(pd.read_csv(failures_path)) if failures_path.exists() else None,
         "T5": T.t5(cfg),
         "T6": T.t6(cfg, run_meta),
