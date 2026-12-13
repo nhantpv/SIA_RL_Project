@@ -1,0 +1,19 @@
+{
+  "subject": "ppo__C__medium__none__default__kinematics__s0",
+  "step": 120000,
+  "model": "snapshots/step_120000.pt",
+  "model_sha256": "931ea67ca10af5fdf2966a5e768ed1b01d618b67ff734bc054d4a4e2618f23a9",
+  "seed_set": "calib",
+  "test_density": "medium",
+  "shield_test": false,
+  "n_episodes": 50,
+  "git_commit": "8900eaa4056bd50f879745210adc2e317936bb69",
+  "git_dirty": false,
+  "versions": {
+    "python": "3.13.5",
+    "highway_env": "1.12.2",
+    "gymnasium": "1.4.0",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.5.5"
+  }
+}
