@@ -1,4 +1,5 @@
 """Load and validate the YAML configuration; run identity; experiment expansion."""
+import inspect
 import itertools
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -115,6 +116,16 @@ def _check_keys(d: dict, allowed, where: str) -> None:
     unknown = sorted(set(d) - set(allowed))
     if unknown:
         _fail(f"{where}: unknown key(s) {', '.join(map(repr, unknown))}")
+
+
+def _check_type_settings(settings: dict, classes: dict, where: str) -> None:
+    """A highway-env observation or action config: highway-env ignores keys its class does not take, so refuse them."""
+    cls = classes.get(settings.get("type"))
+    if cls is None:
+        _fail(f"{where}: unsupported type {settings.get('type')!r} (supported: {', '.join(classes)})")
+    named = [p.name for p in inspect.signature(cls.__init__).parameters.values()
+             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY) and p.name not in ("self", "env")]
+    _check_keys(settings, ["type", *named], where)
 
 
 def _load_yaml(path: Path) -> dict:
@@ -239,9 +250,17 @@ def load_config(config_dir: str | Path = "configs") -> ProjectConfig:
     for name in env["densities"]:
         if name not in DENSITY_NAMES or name == "mixed":
             _fail(f"unknown density level {name!r}")
+    from highway_env.envs.common.action import DiscreteMetaAction
+    from highway_env.envs.common.observation import KinematicObservation, OccupancyGridObservation
+
+    if "action" in env["base"]:
+        _check_type_settings(env["base"]["action"], {"DiscreteMetaAction": DiscreteMetaAction}, "env.yaml base action")
     observations = env["observations"]
     for name in observations:
         _check_name(name, "observation")
+        _check_type_settings(observations[name], {"Kinematics": KinematicObservation,
+                                                  "OccupancyGrid": OccupancyGridObservation},
+                             f"env.yaml observation {name!r}")
     decision_rule = exps_raw.get("decision_rule")
     if decision_rule not in DECISION_RULES:
         _fail(f"unknown decision_rule {decision_rule!r}")

@@ -149,3 +149,13 @@ def test_algorithm_defaults_must_hold_exactly_the_known_keys(tmp_path, old, new)
                                         "results/calib_T/configs"])
 def test_current_and_archived_configurations_still_load(config_dir):
     assert load_config(config_dir).algos["ddqn"]["default"]["lr"] > 0
+
+
+@pytest.mark.parametrize("old,new", [
+    ("    normalize: true\n", "    normalize: true\n    see_behnd: true\n"),             # observation typo
+    ("  occupancy:\n    type: OccupancyGrid\n", "  occupancy:\n    type: OccupancyGrid\n    grid_sise: [10, 10]\n"),
+    ("action: {type: DiscreteMetaAction}", "action: {type: DiscreteMetaAction, target_speed: [20, 25, 30]}"),
+])
+def test_observation_and_action_settings_must_be_ones_highway_env_reads(tmp_path, old, new):
+    with pytest.raises(ValueError):
+        load_config(_spec_copy(tmp_path, "env.yaml", old, new))
