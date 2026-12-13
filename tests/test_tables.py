@@ -1,3 +1,4 @@
+import copy
 import math
 
 import numpy as np
@@ -5,8 +6,8 @@ import pandas as pd
 import pytest
 
 from src.eval.aggregate import load_curves, load_eval, load_run_meta, per_run
-from src.eval.tables import (best_configs, pct_change, steps_to_threshold, t0, t1, t2, t3, t4, t5, t6,
-                             write_table)
+from src.eval.tables import (best_configs, pct_change, steps_to_level, steps_to_threshold, t0, t1, t2, t3, t4,
+                             t5, t6, write_table)
 from tests.synth import write_synthetic_results
 
 
@@ -83,6 +84,33 @@ def test_steps_to_threshold():
     assert steps_to_threshold(curves) == 200
     assert math.isnan(steps_to_threshold(curves.assign(return_train=-1.0)))
     assert math.isnan(steps_to_threshold(curves.iloc[0:0]))
+
+
+def test_steps_to_level_finds_the_first_step_and_counts_the_seeds_that_reach_it():
+    curves = pd.DataFrame({"seed": [0] * 3 + [1] * 3, "step": [100, 200, 300] * 2,
+                           "return_default": [10.0, 22.0, 30.0, 10.0, 18.0, 24.0]})
+    assert steps_to_level(curves, 20.0) == (200.0, 2, 2)
+    assert steps_to_level(curves, 25.0) == (300.0, 1, 2)
+    step, reached, total = steps_to_level(curves, 31.0)
+    assert math.isnan(step) and (reached, total) == (0, 2)
+
+
+def test_t3_compares_the_curves_with_two_common_levels_and_counts_gradient_steps(tmp_path, cfg):
+    write_synthetic_results(tmp_path, "smoke", cfg, exps=["E1", "TIMING"], seed_sets=("final",))
+    runs, meta = per_run(load_eval(tmp_path, "smoke"), cfg), load_run_meta(tmp_path, "smoke")
+    curves = load_curves(tmp_path, "smoke")
+    value = float(curves["return_default"].iloc[0])          # synthetic curves are flat
+    three = t3(meta, runs, curves, cfg, levels={"ttc_rule": value + 1, "idle": value - 1}).set_index("algo")
+    for algo in ("ddqn", "ppo"):
+        assert three.loc[algo, "level_ttc_rule"] == value + 1 and three.loc[algo, "level_idle"] == value - 1
+        assert three.loc[algo, "steps_to_idle"] == "667" and three.loc[algo, "seeds_reaching_idle"] == "2/2"
+        assert three.loc[algo, "steps_to_ttc_rule"] == "not reached in 2000 steps"
+        assert three.loc[algo, "seeds_reaching_ttc_rule"] == "0/2"
+    assert three.loc["ddqn", "grad_steps_per_env_step"] == 1.0
+    assert three.loc["ppo", "grad_steps_per_env_step"] == pytest.approx(10 * 8 / 512)
+    four_updates = copy.deepcopy(cfg)
+    four_updates.algos["ddqn"]["default"]["updates_per_step"] = 4
+    assert t3(meta, runs, curves, four_updates).set_index("algo").loc["ddqn", "grad_steps_per_env_step"] == 4.0
 
 
 def test_t3_t5_t6(tmp_path, cfg):

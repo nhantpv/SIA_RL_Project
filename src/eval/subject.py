@@ -46,6 +46,15 @@ def load_policy(subject: str, scale: str, cfg: ProjectConfig, results_root: Path
     return (lambda obs, _env: agent.greedy(obs)), run.reward, run.obs
 
 
+def curve_levels(cfg: ProjectConfig, scale: str) -> dict[str, float]:
+    """T3's common levels: mean return_default of the TTC-rule and idle baselines scored like one learning-curve point
+    (the `curve` seeds, curve_episodes episodes, medium density, no shield)."""
+    seeds = cfg.eval_seeds("curve", cfg.scales[scale].curve_episodes)
+    spec = EnvSpec("medium", "default", False, "kinematics")
+    return {name: float(evaluate(make_baseline(name, cfg, seed=0), spec, cfg, seeds)["return_default"].mean())
+            for name in ("ttc_rule", "idle")}
+
+
 def eval_fingerprint(subject: str, scale: str, cfg: ProjectConfig, results_root: Path) -> dict:
     """What an evaluation depends on besides the code: the model file and every configuration value it reads."""
     if subject.startswith(BASELINE_PREFIX):

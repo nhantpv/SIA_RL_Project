@@ -169,8 +169,32 @@ def steps_to_threshold(curves: pd.DataFrame, metric: str = "return_train", frac:
     return float(reached.index[0])
 
 
-def t3(run_meta: pd.DataFrame, runs: pd.DataFrame, curves: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
-    cols = ["algo", "total_steps", "train_seconds", "steps_per_second", "infer_ms", "steps_to_90pct"]
+def steps_to_level(curves: pd.DataFrame, level: float, metric: str = "return_default") -> tuple[float, int, int]:
+    """First step at which the IQM over seeds of `metric` reaches `level` (NaN if never), and how many seeds' own
+    curves reach it at some step, out of how many seeds."""
+    by_step = curves.groupby("step", sort=True)[metric].apply(lambda v: iqm(v.to_numpy(dtype=float)))
+    reached = by_step[by_step >= level]
+    per_seed = curves.groupby("seed")[metric].max() >= level
+    return (float(reached.index[0]) if len(reached) else float("nan")), int(per_seed.sum()), int(len(per_seed))
+
+
+def grad_steps_per_env_step(cfg: ProjectConfig, algo: str) -> float:
+    """Gradient steps per environment step of the default parameters: DDQN (after learning_starts) makes
+    updates_per_step; PPO makes n_epochs passes over minibatches of each n_steps rollout."""
+    p = cfg.algo_params(algo, "default")
+    if algo == "ddqn":
+        return float(p.get("updates_per_step", 1))
+    return p["n_epochs"] * math.ceil(p["n_steps"] / p["minibatch_size"]) / p["n_steps"]
+
+
+LEVEL_BASELINES = ("ttc_rule", "idle")   # T3's common levels: their return_default on the curves' seeds
+
+
+def t3(run_meta: pd.DataFrame, runs: pd.DataFrame, curves: pd.DataFrame, cfg: ProjectConfig,
+       levels: dict[str, float] | None = None) -> pd.DataFrame:
+    cols = (["algo", "total_steps", "train_seconds", "steps_per_second", "infer_ms", "steps_to_90pct",
+             "grad_steps_per_env_step"]
+            + [f"{c}_{b}" for b in LEVEL_BASELINES for c in ("level", "steps_to", "seeds_reaching")])
     rows = []
     if run_meta.empty:
         return pd.DataFrame(columns=cols)
@@ -184,12 +208,25 @@ def t3(run_meta: pd.DataFrame, runs: pd.DataFrame, curves: pd.DataFrame, cfg: Pr
             c = c[(c["algo"] == algo) & (c["reward"] == "default") & (c["density"] == "medium")
                   & (c["shield_train"] == "none") & (c["variant"] == "default") & (c["obs"] == "kinematics")]
         nan = float("nan")
-        rows.append({"algo": algo,
-                     "total_steps": float(timing["total_steps"].mean()) if not timing.empty else nan,
-                     "train_seconds": float(timing["train_seconds"].mean()) if not timing.empty else nan,
-                     "steps_per_second": float(timing["steps_per_second"].mean()) if not timing.empty else nan,
-                     "infer_ms": float(ev["infer_ms"].mean()) if not ev.empty else nan,
-                     "steps_to_90pct": steps_to_threshold(c)})
+        row = {"algo": algo,
+               "total_steps": float(timing["total_steps"].mean()) if not timing.empty else nan,
+               "train_seconds": float(timing["train_seconds"].mean()) if not timing.empty else nan,
+               "steps_per_second": float(timing["steps_per_second"].mean()) if not timing.empty else nan,
+               "infer_ms": float(ev["infer_ms"].mean()) if not ev.empty else nan,
+               "steps_to_90pct": steps_to_threshold(c),
+               "grad_steps_per_env_step": grad_steps_per_env_step(cfg, algo)}
+        for b in LEVEL_BASELINES:
+            level = (levels or {}).get(b, nan)
+            row[f"level_{b}"] = level
+            if c.empty or math.isnan(level):
+                row[f"steps_to_{b}"] = "no curves" if c.empty else "level not measured"
+                row[f"seeds_reaching_{b}"] = ""
+                continue
+            step, reached, total = steps_to_level(c, level)
+            row[f"steps_to_{b}"] = (f"not reached in {int(c['step'].max())} steps" if math.isnan(step)
+                                    else f"{int(step)}")
+            row[f"seeds_reaching_{b}"] = f"{reached}/{total}"
+        rows.append(row)
     return pd.DataFrame(rows, columns=cols)
 
 

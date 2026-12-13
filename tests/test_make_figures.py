@@ -1,10 +1,42 @@
 import json
 
+import pandas as pd
+import pytest
+
+import scripts.make_figures as make_figures
 from scripts.make_figures import ITEMS, build_all, main
 from tests.synth import write_synthetic_results
 
 HEADER = ("subject,kind,algo,reward,test_density,shield_test,eval_seed,steps,crash_partner,"
           "crash_lane_change,last_actions,suggested,category\n")
+
+
+LEVELS = {"ttc_rule": 29.5, "idle": 23.0}
+
+
+@pytest.fixture(autouse=True)
+def measured_levels(monkeypatch):
+    """T3's levels come from simulating two baselines; here they are fixed numbers, and the calls are counted."""
+    calls = []
+
+    def fake(cfg, scale):
+        calls.append(scale)
+        return dict(LEVELS)
+
+    monkeypatch.setattr(make_figures, "curve_levels", fake)
+    return calls
+
+
+def test_t3_levels_are_measured_once_and_kept_beside_the_results(tmp_path, cfg, measured_levels):
+    results, out = tmp_path / "results", tmp_path / "figures"
+    write_synthetic_results(results, "smoke", cfg, exps=["E1_P0"], seed_sets=("final",))
+    build_all("smoke", cfg, results, out)
+    build_all("smoke", cfg, results, out)
+    assert measured_levels == ["smoke"]
+    stored = json.loads((results / "smoke" / "curve_levels.json").read_text())
+    assert stored["levels"] == LEVELS and stored["curve_episodes"] == cfg.scales["smoke"].curve_episodes
+    three = pd.read_csv(out / "smoke" / "T3.csv")
+    assert (three["level_ttc_rule"] == 29.5).all() and (three["level_idle"] == 23.0).all()
 
 
 def test_make_figures_with_full_results(tmp_path, cfg):
