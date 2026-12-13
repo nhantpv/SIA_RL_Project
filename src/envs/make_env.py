@@ -36,10 +36,12 @@ def crash_partner_position(road, ego) -> str:
     if not others:
         return ""
     partner = min(others, key=lambda v: float(np.linalg.norm(np.asarray(v.position) - np.asarray(ego.position))))
-    d = ego.lane_distance_to(partner)
-    if abs(d) < ego.LENGTH:
+    # Side by lateral offset in the ego lane frame: after a crash highway-env pushes the cars exactly LENGTH apart,
+    # so comparing the longitudinal distance with LENGTH would label a same-lane crash by rounding error.
+    lateral = ego.lane.local_coordinates(partner.position)[1] - ego.lane.local_coordinates(ego.position)[1]
+    if abs(lateral) >= ego.WIDTH:
         return "side"
-    return "front" if d > 0 else "rear"
+    return "front" if ego.lane_distance_to(partner) > 0 else "rear"
 
 
 def _v_long(ego) -> float:
