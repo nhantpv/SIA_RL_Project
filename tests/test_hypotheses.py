@@ -1,9 +1,11 @@
 import dataclasses
 
+import pandas as pd
 import pytest
 
 from src.eval.aggregate import load_eval, per_run
-from src.eval.hypotheses import h1a, h1b, h1b_pairs, h2, h3b, q4, shield_training, verdicts
+from src.eval.hypotheses import (h1a, h1b, h1b_pairs, h2, h3a_part_ii, h3b, q4, shield_training,
+                                 verdicts)
 from tests.synth import write_synthetic_results
 
 
@@ -120,6 +122,52 @@ def test_h3a_rejected_when_reward_b_alone_is_as_safe(tmp_path, cfg):
         return {"crashed": (not k["shield_test"]) and k["reward"] != "B" and k["test_density"] != "low"}
 
     assert verdict(build(tmp_path, cfg, values, exps=("E1",)), cfg, "H3a") == "rejected"
+
+
+@pytest.mark.parametrize("medium,high,expected", [
+    ((-0.3, -0.1), (-0.2, 0.1), "supported"),     # below B at one density, not above at the other
+    ((0.0, 0.0), (-0.4, -0.2), "supported"),      # both at the floor at medium is no evidence against
+    ((0.0, 0.0), (0.0, 0.0), "inconclusive"),
+    ((-0.2, 0.2), (-0.1, 0.3), "inconclusive"),
+    ((-0.4, -0.2), (0.05, 0.3), "rejected"),      # above B at high density
+])
+def test_h3a_part_ii_has_three_outcomes(medium, high, expected):
+    rows = [{"part": "ii", "algo": "ppo", "reward": "A", "test_density": d, "diff_lo": lo, "diff_hi": hi}
+            for d, (lo, hi) in (("low", (0.5, 0.9)), ("medium", medium), ("high", high))]
+    out = h3a_part_ii(pd.DataFrame(rows))
+    assert out.to_dict("records") == [{"algo": "ppo", "reward": "A", "verdict": expected}]
+
+
+def _shielded_beat_b_no_shield(tmp_path, cfg):
+    """Without shield every configuration collides at medium and high density, with shield none does."""
+    def values(k):
+        return {"crashed": (not k["shield_test"]) and k["test_density"] != "low"}
+
+    return build(tmp_path, cfg, values, exps=("E1",))
+
+
+def _set(runs, rate, reward, shield, density, seed=None):
+    rows = ((runs["kind"] == "run") & (runs["reward"] == reward) & (runs["shield_test"] == shield)
+            & (runs["test_density"] == density) & ((runs["seed"] == seed) if seed is not None else True))
+    runs.loc[rows, "collision_rate"] = rate
+
+
+def test_h3a_inconclusive_when_part_ii_cannot_tell_the_shield_from_reward_b(tmp_path, cfg):
+    runs = _shielded_beat_b_no_shield(tmp_path, cfg)
+    for density in ("medium", "high"):
+        _set(runs, 0.1, "B", False, density, seed=0)
+        _set(runs, 0.5, "B", False, density, seed=1)
+        for reward in ("default", "A"):
+            _set(runs, 0.3, reward, True, density)     # part (i) still holds: 0.3 with shield, 1.0 without
+    assert verdict(runs, cfg, "H3a") == "inconclusive"
+
+
+def test_h3a_rejected_when_the_shielded_configuration_collides_more_than_reward_b(tmp_path, cfg):
+    runs = _shielded_beat_b_no_shield(tmp_path, cfg)
+    _set(runs, 0.2, "B", False, "high")
+    for reward in ("default", "A"):
+        _set(runs, 0.9, reward, True, "high")          # part (i) still holds: 0.9 with shield, 1.0 without
+    assert verdict(runs, cfg, "H3a") == "rejected"
 
 
 def test_missing_experiments_give_no_data(tmp_path, cfg):

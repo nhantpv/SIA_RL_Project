@@ -157,6 +157,19 @@ def h3a(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
                                        "diff", "diff_lo", "diff_hi", "overlap"])
 
 
+def h3a_part_ii(table: pd.DataFrame) -> pd.DataFrame:
+    """Part (ii) of H3a per (algo, reward with shield), from the two-sample intervals of (shielded - reward B
+    without shield) at medium and high density: rejected when an interval lies wholly above 0; supported when one
+    lies wholly below 0 and none above; otherwise inconclusive (both sides at the floor is no evidence against)."""
+    t = table[(table["part"] == "ii") & table["test_density"].isin(["medium", "high"])]
+    rows = []
+    for (algo, reward), g in t.groupby(["algo", "reward"], sort=True):
+        above, below = bool((g["diff_lo"] > 0).any()), bool((g["diff_hi"] < 0).any())
+        rows.append({"algo": algo, "reward": reward,
+                     "verdict": "rejected" if above else "supported" if below else "inconclusive"})
+    return pd.DataFrame(rows, columns=["algo", "reward", "verdict"])
+
+
 def h3b(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     m = _main(runs)
     table = _density_diff(m, "intervention_rate", True, "high", "low")
@@ -209,12 +222,18 @@ def verdicts(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     out.append(("H2", verdict, rule, detail))
 
     t = h3a(runs, cfg)
-    t = t[t["test_density"].isin(["medium", "high"])]
-    part_i = [_decreased(r, cfg) for _, r in t[t["part"] == "i"].iterrows()]
-    part_ii = [bool(r["shielded"] < r["reward_B"]) for _, r in t[t["part"] == "ii"].iterrows()]
-    verdict = "no data" if not part_i or not part_ii else _verdict(part_i + part_ii)
-    detail = (f"part i: {sum(part_i)} of {len(part_i)} rows reduce collisions with the shield; "
-              f"part ii: {sum(part_ii)} of {len(part_ii)} rows have shielded < reward_B")
+    part_i = [_decreased(r, cfg) for _, r in t[(t["part"] == "i") & t["test_density"].isin(["medium", "high"])]
+              .iterrows()]
+    part_ii = h3a_part_ii(t)["verdict"].tolist()
+    if not part_i or not part_ii:
+        verdict = "no data"
+    elif not all(part_i) or "rejected" in part_ii:
+        verdict = "rejected"
+    else:
+        verdict = "supported" if all(v == "supported" for v in part_ii) else "inconclusive"
+    detail = (f"part i: {sum(part_i)} of {len(part_i)} rows reduce collisions with the shield; part ii (shield vs "
+              f"reward B, two-sample intervals): {part_ii.count('supported')} supported, "
+              f"{part_ii.count('inconclusive')} inconclusive, {part_ii.count('rejected')} rejected")
     out.append(("H3a", verdict, rule, detail))
 
     t = h3b(runs, cfg)
