@@ -66,6 +66,17 @@ def test_t1_and_t2(tmp_path, cfg):
     assert {"low_iqm", "medium_lo", "high_hi", "n_seeds"} <= set(two.columns)
 
 
+def test_t1_no_crash_share_counts_episodes_without_a_crash(tmp_path, cfg):
+    """Reward A crashes in every episode of seed 0, at step 40: the share is taken from `crashed`, not from steps."""
+    write_synthetic_results(tmp_path, "smoke", cfg, exps=["E1"], seed_sets=("final",),
+                            values=lambda k: {"crashed": k["reward"] == "A" and k["seed"] == 0, "steps": 40})
+    one = t1(per_run(load_eval(tmp_path, "smoke"), cfg), cfg).set_index("label")
+    assert one.loc["Double DQN A", "no_crash_rate_mean"] == 0.5
+    assert one.loc["Double DQN B", "no_crash_rate_mean"] == 1.0
+    for stat in ("iqm", "mean"):
+        assert one[f"no_crash_rate_{stat}"].to_numpy() == pytest.approx(1 - one[f"collision_rate_{stat}"].to_numpy())
+
+
 def test_steps_to_threshold():
     curves = pd.DataFrame({"subject": ["a"] * 3 + ["b"] * 3, "step": [100, 200, 300] * 2,
                            "return_train": [10.0, 18.0, 20.0, 10.0, 19.0, 20.0]})
