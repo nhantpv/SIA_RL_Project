@@ -113,7 +113,12 @@ def test_env_spec_for_run(tiny_cfg):
     assert env_spec_for_run(run, tiny_cfg).penalty == 0.0
 
 
-@pytest.mark.parametrize("other,expected", [((130, 20, 1), "front"), ((70, 30, 1), "rear"), ((101, 25, 2), "side")])
+@pytest.mark.parametrize("other,expected", [
+    ((130, 20, 1), "front"), ((70, 30, 1), "rear"), ((101, 25, 2), "side"),
+    # after a crash highway-env pushes the two cars exactly LENGTH (5 m) apart: same lane is still front / rear
+    ((105 - 1e-13, 25, 1), "front"), ((95 + 1e-13, 25, 1), "rear"),
+    ((107, 25, 2), "side"),   # next lane, not overlapping sideways: side even though it is ahead by more than LENGTH
+])
 def test_crash_partner_position(other, expected):
     road, ego = scene(ego_x=100, ego_v=25, ego_lane=1, others=[other])
     assert crash_partner_position(road, ego) == ""
