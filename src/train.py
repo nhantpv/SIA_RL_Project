@@ -247,10 +247,14 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
     checkpoints = {round(k * total_steps / sc.curve_points) for k in range(1, sc.curve_points + 1)}
     curve_seeds = cfg.eval_seeds("curve", sc.curve_episodes)
 
+    def csv_frames() -> dict[str, pd.DataFrame]:
+        return {"train_episodes.csv": pd.DataFrame(episodes, columns=["episode", "step", "ret", "length", "crashed",
+                                                                      "mean_speed", "interventions", "density"]),
+                "curve.csv": pd.DataFrame(curve)}
+
     def write_csvs() -> None:
-        pd.DataFrame(episodes, columns=["episode", "step", "ret", "length", "crashed", "mean_speed", "interventions",
-                                        "density"]).to_csv(d / "train_episodes.csv", index=False)
-        pd.DataFrame(curve).to_csv(d / "curve.csv", index=False)
+        for name, frame in csv_frames().items():
+            frame.to_csv(d / name, index=False)
 
     def on_episode(e: dict) -> None:
         records = e["records"]
@@ -303,12 +307,16 @@ def train_run(run: RunSpec, scale: str, cfg: ProjectConfig, results_root: Path =
                   on_step_end=on_step_end, state=loop)
     train_seconds = trained_seconds()
     env.close()
-    write_csvs()
-    agent.save(d / "model.pt")
+    # every final file is on the disk before DONE, and the checkpoint goes only after DONE: a crash in between leaves
+    # either an unfinished run that resumes or a finished one whose files are whole
+    for name, frame in csv_frames().items():
+        _write_atomically(d / name, lambda f, frame=frame: frame.to_csv(f, index=False))
+    _write_atomically(d / "model.pt", agent.save)
     timing = {"train_seconds": train_seconds, "eval_seconds": eval_seconds,
               "steps_per_second": total_steps / train_seconds if train_seconds > 0 else float("nan"),
               "resumes": resumes}
-    (d / "timing.json").write_text(json.dumps(timing, indent=2), encoding="utf-8")
+    _write_atomically(d / "timing.json",
+                      lambda f: f.write(json.dumps(timing, indent=2).replace("\n", os.linesep).encode("utf-8")))
     (d / "DONE").write_text("", encoding="utf-8")
     for name in (CHECKPOINT, CHECKPOINT + ".tmp"):
         try:

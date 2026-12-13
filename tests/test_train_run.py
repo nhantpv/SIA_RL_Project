@@ -4,6 +4,7 @@ import json
 import os
 import random
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -271,7 +272,14 @@ def test_a_failed_checkpoint_file_operation_does_not_stop_the_run(tiny_cfg, tmp_
         raise PermissionError(13, "The process cannot access the file because it is being used")
 
     if failing == "save":
-        monkeypatch.setattr(train_mod.os, "replace", refuse)
+        real_replace = train_mod.os.replace
+
+        def refuse_checkpoint(src, dst, *args, **kwargs):
+            if Path(dst).name == "checkpoint.pt":
+                refuse()
+            return real_replace(src, dst, *args, **kwargs)
+
+        monkeypatch.setattr(train_mod.os, "replace", refuse_checkpoint)
     else:
         monkeypatch.setattr(train_mod.Path, "unlink", refuse)
     d = train_run(RUN, "test", tiny_cfg, tmp_path)
@@ -414,3 +422,27 @@ def test_git_state_tracks_code_and_config_only(tmp_path):
     (tmp_path / "src" / "new.py").unlink()
     (tmp_path / "src" / "a.py").write_text("x = 2\n")
     assert git_state(tmp_path)["dirty"] is True
+
+
+def test_final_files_reach_the_disk_before_done_and_the_checkpoint_goes_after(tiny_cfg, tmp_path, clean_git,
+                                                                              monkeypatch):
+    """A blue screen just after the run ends must not leave DONE beside a half-written model or CSV."""
+    d = run_dir(tmp_path, "test", RUN.run_id)
+    events, real_write, real_unlink = [], train_mod._write_atomically, Path.unlink
+
+    def write(path, how):
+        real_write(path, how)
+        events.append(("synced", Path(path).name, (d / "DONE").exists()))
+
+    def unlink(path, *args, **kwargs):
+        events.append(("removed", Path(path).name, (d / "DONE").exists()))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(train_mod, "_write_atomically", write)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    train_run(RUN, "test", tiny_cfg, tmp_path)
+    synced_before_done = {name for kind, name, done in events if kind == "synced" and not done}
+    assert {"curve.csv", "train_episodes.csv", "model.pt", "timing.json"} <= synced_before_done
+    removed = [(name, done) for kind, name, done in events if kind == "removed" and name.startswith("checkpoint")]
+    assert ("checkpoint.pt", True) in removed and all(done for _, done in removed)
+    assert {p.name for p in d.iterdir()} == FILES
