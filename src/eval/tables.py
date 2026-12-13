@@ -117,13 +117,17 @@ def t0(runs: pd.DataFrame, select_runs: pd.DataFrame, cfg: ProjectConfig) -> pd.
 
 
 def t1(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
-    names = (["collision_rate", "mean_speed", "progress"] + [f"near_rate_{t:g}" for t in cfg.thresholds]
+    names = (["collision_rate", "no_crash_rate", "mean_speed", "progress"]
+             + [f"near_rate_{t:g}" for t in cfg.thresholds]
              + ["min_ttc", "lane_changes", "lane_reversals", "return_train"])
     metrics = {n: n for n in names}
     cols = ["label", "kind", "algo", "reward", "n_seeds"] + [f"{n}_{s}" for n in names
                                                              for s in ("iqm", "lo", "hi", "mean", "std")]
     rows = []
     if not runs.empty:
+        # share of episodes with crashed = False (the assignment's completion measure); not steps >= duration,
+        # since a crash can happen on the last step
+        runs = runs.assign(no_crash_rate=(runs["episodes"] - runs["crashes"]) / runs["episodes"])
         m = _at(_main(runs), "medium", False)
         for (algo, reward), g in m.groupby(["algo", "reward"], sort=True):
             row = {"label": f"{LABELS.get(algo, algo)} {reward}", "kind": "run", "algo": algo, "reward": reward,
