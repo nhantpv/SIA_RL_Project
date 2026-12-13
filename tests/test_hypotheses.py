@@ -3,7 +3,7 @@ import dataclasses
 import pytest
 
 from src.eval.aggregate import load_eval, per_run
-from src.eval.hypotheses import h1a, h1b, h1b_identical, h2, h3b, q4, shield_training, verdicts
+from src.eval.hypotheses import h1a, h1b, h1b_pairs, h2, h3b, q4, shield_training, verdicts
 from tests.synth import write_synthetic_results
 
 
@@ -41,9 +41,12 @@ def test_h1b_compares_rankings_under_each_scoring_reward(tmp_path, cfg):
         return out
 
     runs = build(tmp_path, cfg, values, exps=("E1",))
-    table = h1b(runs, cfg)
-    assert len(table) == 4 * 8
-    assert h1b_identical(table) == {"default": False, "A": True, "B": True, "C": True}
+    assert len(h1b(runs, cfg)) == 4 * 8
+    pairs = h1b_pairs(runs, cfg)
+    assert len(pairs) == 4 * 28
+    # under Default, ddqn/A and ppo/A each beat the 6 safe configurations on return while colliding more
+    assert pairs.groupby("scoring_reward")["conflict"].sum().to_dict() == {"default": 12, "A": 0, "B": 0, "C": 0}
+    assert set(pairs[pairs["conflict"]]["higher"]) == {"ddqn/A", "ppo/A"}
     assert verdict(runs, cfg, "H1b") == "supported"
 
 
@@ -55,7 +58,22 @@ def test_h1b_rejected_when_rankings_differ_only_by_ties(tmp_path, cfg):
         return {"crashed": i >= 6, **{f"return_{r}": 40.0 - i for r in ("default", "A", "B", "C")}}
 
     runs = build(tmp_path, cfg, values, exps=("E1",))
-    assert h1b_identical(h1b(runs, cfg)) == {"default": True, "A": True, "B": True, "C": True}
+    assert not h1b_pairs(runs, cfg)["conflict"].any()
+    assert verdict(runs, cfg, "H1b") == "rejected"
+
+
+def test_h1b_ignores_a_pair_whose_collision_difference_is_within_noise(tmp_path, cfg):
+    """Reward A gives more return in every run but collides in only one of its two seeds: no conflict yet."""
+    def values(k):
+        unsafe = k["reward"] == "A"
+        return {"crashed": unsafe and k["seed"] == 0, "return_default": 35.0 if unsafe else 30.0}
+
+    runs = build(tmp_path, cfg, values, exps=("E1",))
+    pairs = h1b_pairs(runs, cfg)
+    a_vs_safe = pairs[(pairs["scoring_reward"] == "default") & (pairs["higher"] == "ddqn/A")
+                      & (pairs["lower"] == "ddqn/B")].iloc[0]
+    assert a_vs_safe["return_lo"] > 0 and a_vs_safe["collision_diff"] == 0.5 and a_vs_safe["collision_lo"] <= 0
+    assert not pairs["conflict"].any()
     assert verdict(runs, cfg, "H1b") == "rejected"
 
 
