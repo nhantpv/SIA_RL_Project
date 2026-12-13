@@ -1,4 +1,6 @@
 """Pre-registered decision rules for H1a, H1b, H2, H3a and H3b (spec K7), plus the descriptive Q4 and E4b tables."""
+import itertools
+
 import numpy as np
 import pandas as pd
 
@@ -86,14 +88,24 @@ def h1b(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)[cols] if not m.empty else pd.DataFrame(columns=cols)
 
 
-def h1b_identical(table: pd.DataFrame) -> dict[str, bool]:
-    """Per scoring reward: True when return and safety order the configurations the same way, ties allowed,
-    i.e. no configuration has both a higher mean return and a higher collision rate than another."""
-    out = {}
-    for r, g in table.groupby("scoring_reward", sort=False):
-        ret, col = g["mean_return"].to_numpy(dtype=float), g["collision_rate"].to_numpy(dtype=float)
-        out[r] = not bool(((ret[:, None] > ret[None, :]) & (col[:, None] > col[None, :])).any())
-    return out
+def h1b_pairs(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
+    """Per scoring reward and pair of configurations (algo/reward): return and collision-rate differences of the
+    higher-return side minus the other, each with an independent two-sample bootstrap interval over seeds (the two
+    sides are different runs). `conflict`: the higher-return side collides more and neither interval contains 0."""
+    m = _at(_main(runs), "medium", False)
+    groups = {f"{a}/{r}": g for (a, r), g in m.groupby(["algo", "reward"], sort=True)}
+    rows = []
+    for r in SCORING_REWARDS:
+        for (ka, ga), (kb, gb) in itertools.combinations(groups.items(), 2):
+            if ga[f"return_{r}"].mean() < gb[f"return_{r}"].mean():
+                (ka, ga), (kb, gb) = (kb, gb), (ka, ga)
+            dr, rlo, rhi = diff_ci(ga[f"return_{r}"], gb[f"return_{r}"], paired=False)
+            dc, clo, chi = diff_ci(ga["collision_rate"], gb["collision_rate"], paired=False)
+            rows.append({"scoring_reward": r, "higher": ka, "lower": kb, "return_diff": dr, "return_lo": rlo,
+                         "return_hi": rhi, "collision_diff": dc, "collision_lo": clo, "collision_hi": chi,
+                         "conflict": bool(rlo > 0 and clo > 0)})
+    return pd.DataFrame(rows, columns=["scoring_reward", "higher", "lower", "return_diff", "return_lo", "return_hi",
+                                       "collision_diff", "collision_lo", "collision_hi", "conflict"])
 
 
 def _density_diff(runs: pd.DataFrame, metric: str, shield: bool, hi_density: str, lo_density: str) -> pd.DataFrame:
@@ -174,13 +186,13 @@ def verdicts(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
                        for r in t.itertuples()) or "no E2 runs with every E2 reward"
     out.append(("H1a", _verdict(list(t["verdict"] == "supported")), "spearman_ci", detail))
 
-    t = h1b(runs, cfg)
-    same = h1b_identical(t)
-    differ = [r for r, v in same.items() if not v]
-    verdict = "no data" if not same else ("supported" if differ else "rejected")
-    detail = (f"a higher-return configuration collides more under: {', '.join(differ)}" if differ
-              else "rankings agree (up to ties) under every scoring reward") if same else "no main runs"
-    out.append(("H1b", verdict, "rank_compare", detail))
+    t = h1b_pairs(runs, cfg)
+    counts = t.groupby("scoring_reward", sort=False)["conflict"].sum()
+    verdict = "no data" if t.empty else ("supported" if counts.any() else "rejected")
+    detail = ("pairs where the higher-return configuration collides more, both intervals excluding 0: "
+              + ", ".join(f"{r} {int(n)} of {int((t['scoring_reward'] == r).sum())}" for r, n in counts.items())
+              ) if not t.empty else "fewer than two main configurations"
+    out.append(("H1b", verdict, "two_sample_ci", detail))
 
     t = h2(runs, cfg)
     ok = t["pass_vs_floor"].tolist()
