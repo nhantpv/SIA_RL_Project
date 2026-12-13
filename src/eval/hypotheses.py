@@ -32,10 +32,10 @@ def _compare(x: np.ndarray, y: np.ndarray, paired: bool) -> dict:
     return {"diff": d, "diff_lo": lo, "diff_hi": hi, "overlap": overlap}
 
 
-def _increased(row, cfg: ProjectConfig) -> bool:
+def _increased(row, cfg: ProjectConfig, above: float = 0.0) -> bool:
     if cfg.decision_rule == "ci_overlap":
-        return (not row["overlap"]) and row["diff"] > 0
-    return row["diff_lo"] > 0
+        return (not row["overlap"]) and row["diff"] > above
+    return row["diff_lo"] > above
 
 
 def _decreased(row, cfg: ProjectConfig) -> bool:
@@ -108,8 +108,20 @@ def _density_diff(runs: pd.DataFrame, metric: str, shield: bool, hi_density: str
                                        "overlap"])
 
 
+def _floor(runs: pd.DataFrame, density: str) -> float:
+    """Collision rate of the always-SLOWER baseline at `density`, no shield: what no policy can avoid there."""
+    b = _at(runs[(runs["kind"] == "baseline") & (runs["algo"] == "slower")], density, False)
+    return float(b["collision_rate"].mean()) if len(b) else NAN
+
+
 def h2(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
-    return _density_diff(_main(runs), "collision_rate", False, "high", "medium")
+    """Way (b) of K7: each pair's rise from medium to high density is compared with the rise of the floor."""
+    table = _density_diff(_main(runs), "collision_rate", False, "high", "medium")
+    table["floor_medium"], table["floor_high"] = _floor(runs, "medium"), _floor(runs, "high")
+    table["floor_diff"] = table["floor_high"] - table["floor_medium"]
+    table["pass_vs_floor"] = [bool(_increased(r, cfg, r["floor_diff"])) for _, r in table.iterrows()]
+    table["pass_vs_zero"] = [bool(_increased(r, cfg)) for _, r in table.iterrows()]   # way (a), reported beside
+    return table
 
 
 def h3a(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
@@ -171,10 +183,18 @@ def verdicts(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     out.append(("H1b", verdict, "rank_compare", detail))
 
     t = h2(runs, cfg)
-    ok = [_increased(r, cfg) for _, r in t.iterrows()]
-    detail = f"{sum(ok)} of {len(ok)} (algo, reward) pairs pass {bound}; smallest diff_lo {t['diff_lo'].min():.3f}" \
-        if ok else "no paired high/medium runs"
-    out.append(("H2", _verdict(ok), rule, detail))
+    ok = t["pass_vs_floor"].tolist()
+    if not ok:
+        verdict, detail = "no data", "no paired high/medium runs"
+    elif np.isnan(t["floor_diff"].iloc[0]):
+        verdict, detail = "no data", "the always-SLOWER baseline has no evaluation at medium and high density"
+    else:
+        failing = [f"{r.algo}/{r.reward}" for r in t.itertuples() if not r.pass_vs_floor]
+        verdict = _verdict(ok)
+        detail = (f"way (b): {sum(ok)} of {len(ok)} (algo, reward) pairs rise more than the always-SLOWER floor "
+                  f"(floor_diff {t['floor_diff'].iloc[0]:.3f})" + (f", failing: {', '.join(failing)}" if failing else "")
+                  + f"; way (a): {int(t['pass_vs_zero'].sum())} of {len(ok)} pass {bound}")
+    out.append(("H2", verdict, rule, detail))
 
     t = h3a(runs, cfg)
     t = t[t["test_density"].isin(["medium", "high"])]

@@ -60,7 +60,8 @@ def test_h1b_rejected_when_rankings_differ_only_by_ties(tmp_path, cfg):
 
 
 def test_h2_under_both_decision_rules(tmp_path, cfg):
-    worse = build(tmp_path / "a", cfg, lambda k: {"crashed": k["test_density"] == "high"}, exps=("E1",))
+    worse = build(tmp_path / "a", cfg, lambda k: {"crashed": k["kind"] == "run" and k["test_density"] == "high"},
+                  exps=("E1",))
     same = build(tmp_path / "b", cfg, lambda k: {}, exps=("E1",))
     table = h2(worse, cfg)
     assert len(table) == 8 and (table["diff"] == 1.0).all() and (table["diff_lo"] > 0).all()
@@ -68,6 +69,22 @@ def test_h2_under_both_decision_rules(tmp_path, cfg):
     for config in (cfg, strict):
         assert verdict(worse, config, "H2") == "supported"
         assert verdict(same, config, "H2") == "rejected"
+
+
+def test_h2_is_read_against_the_rise_of_the_always_slower_floor(tmp_path, cfg):
+    """Every policy and the always-SLOWER baseline collide more at high density by the same amount: not supported."""
+    runs = build(tmp_path, cfg, lambda k: {"crashed": k["test_density"] == "high"}, exps=("E1",))
+    table = h2(runs, cfg)
+    assert (table["floor_medium"] == 0.0).all() and (table["floor_high"] == 1.0).all()
+    assert (table["floor_diff"] == 1.0).all() and (table["diff"] == 1.0).all()
+    assert table["pass_vs_zero"].all() and not table["pass_vs_floor"].any()
+    for config in (cfg, dataclasses.replace(cfg, decision_rule="ci_overlap")):
+        assert verdict(runs, config, "H2") == "rejected"
+
+
+def test_h2_without_the_slower_baseline_has_no_data(tmp_path, cfg):
+    runs = build(tmp_path, cfg, lambda k: {"crashed": k["test_density"] == "high"}, exps=("E1",))
+    assert verdict(runs[runs["kind"] == "run"], cfg, "H2") == "no data"
 
 
 def test_h3a_and_h3b(tmp_path, cfg):
