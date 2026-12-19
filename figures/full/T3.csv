@@ -1,0 +1,3 @@
+algo,total_steps,train_seconds,steps_per_second,infer_ms,steps_to_90pct,grad_steps_per_env_step,level_ttc_rule,steps_to_ttc_rule,seeds_reaching_ttc_rule,level_idle,steps_to_idle,seeds_reaching_idle
+ddqn,,,,,40000.0,4.0,22.70105009478326,10000,5/5,15.84086913580247,10000,5/5
+ppo,,,,,10000.0,0.15625,22.70105009478326,10000,5/5,15.84086913580247,10000,5/5
