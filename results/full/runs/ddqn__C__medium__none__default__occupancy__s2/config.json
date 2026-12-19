@@ -1,0 +1,101 @@
+{
+  "run_id": "ddqn__C__medium__none__default__occupancy__s2",
+  "run": {
+    "algo": "ddqn",
+    "reward": "C",
+    "density": "medium",
+    "shield_train": "none",
+    "variant": "default",
+    "obs": "occupancy",
+    "seed": 2
+  },
+  "scale": "full",
+  "total_steps": 200000,
+  "algo_params": {
+    "lr": 0.0005,
+    "gamma": 0.9,
+    "eps_start": 1.0,
+    "eps_end": 0.05,
+    "eps_fraction": 0.3,
+    "eps_decay_steps": 30000,
+    "buffer_size": 50000,
+    "batch_size": 64,
+    "learning_starts": 1000,
+    "target_update": 500,
+    "hidden": [
+      256,
+      256
+    ],
+    "max_grad_norm": 10.0,
+    "updates_per_step": 4
+  },
+  "env_config": {
+    "action": {
+      "type": "DiscreteMetaAction"
+    },
+    "lanes_count": 4,
+    "duration": 40,
+    "collision_reward": -1,
+    "high_speed_reward": 0.4,
+    "right_lane_reward": 0.1,
+    "lane_change_reward": 0,
+    "reward_speed_range": [
+      20,
+      30
+    ],
+    "normalize_reward": true,
+    "vehicles_density": 1.0,
+    "vehicles_count": 45,
+    "observation": {
+      "type": "OccupancyGrid"
+    }
+  },
+  "train_densities": {
+    "medium": {
+      "vehicles_density": 1.0,
+      "vehicles_count": 45
+    }
+  },
+  "reward": {
+    "kind": "weighted",
+    "weights": {
+      "speed": 0.6,
+      "collision": -2.0,
+      "ttc": -0.2,
+      "lane_change": -0.05,
+      "speed_change": -0.05
+    },
+    "normalize": "affine01"
+  },
+  "ttc_threshold": 2.0,
+  "shield": {
+    "variant": "S0",
+    "ttc_threshold": 2.0,
+    "ttc_emergency": 1.0,
+    "min_gap": 10.0,
+    "thw_faster": 2.0,
+    "thw_emergency": 1.0
+  },
+  "intervention_penalty": 0.1,
+  "versions": {
+    "python": "3.13.16",
+    "highway_env": "1.12.2",
+    "gymnasium": "1.4.0",
+    "torch": "2.11.0+cu130",
+    "numpy": "2.5.5"
+  },
+  "git_commit": "aca6942c0f75e29156f5d88128c87c5312bc343f",
+  "git_dirty": false,
+  "trainer": {
+    "name": "hgpu",
+    "group": "24fc9a8d3da5",
+    "group_runs": [
+      "ddqn__C__medium__none__default__occupancy__s0",
+      "ddqn__C__medium__none__default__occupancy__s1",
+      "ddqn__C__medium__none__default__occupancy__s2"
+    ],
+    "device": "cuda:1",
+    "exact": true,
+    "code_hash": "0d8731365a232fc3ee666d3b7b4ae6272f158d3adeab3753c0bb6cd454d2ff07"
+  }
+}

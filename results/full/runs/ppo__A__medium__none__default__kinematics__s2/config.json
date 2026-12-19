@@ -1,0 +1,177 @@
+{
+  "run_id": "ppo__A__medium__none__default__kinematics__s2",
+  "run": {
+    "algo": "ppo",
+    "reward": "A",
+    "density": "medium",
+    "shield_train": "none",
+    "variant": "default",
+    "obs": "kinematics",
+    "seed": 2
+  },
+  "scale": "full",
+  "total_steps": 200000,
+  "algo_params": {
+    "lr": 0.0003,
+    "gamma": 0.9,
+    "lam": 0.95,
+    "clip": 0.2,
+    "n_steps": 512,
+    "n_epochs": 10,
+    "minibatch_size": 64,
+    "ent_coef": 0.01,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "hidden": [
+      256,
+      256
+    ]
+  },
+  "env_config": {
+    "action": {
+      "type": "DiscreteMetaAction"
+    },
+    "lanes_count": 4,
+    "duration": 40,
+    "collision_reward": -1,
+    "high_speed_reward": 0.4,
+    "right_lane_reward": 0.1,
+    "lane_change_reward": 0,
+    "reward_speed_range": [
+      20,
+      30
+    ],
+    "normalize_reward": true,
+    "vehicles_density": 1.0,
+    "vehicles_count": 45,
+    "observation": {
+      "type": "Kinematics",
+      "vehicles_count": 5,
+      "features": [
+        "presence",
+        "x",
+        "y",
+        "vx",
+        "vy"
+      ],
+      "absolute": false,
+      "normalize": true
+    }
+  },
+  "train_densities": {
+    "medium": {
+      "vehicles_density": 1.0,
+      "vehicles_count": 45
+    }
+  },
+  "reward": {
+    "kind": "weighted",
+    "weights": {
+      "speed": 1.0,
+      "progress": 0.5,
+      "collision": -1.0
+    },
+    "normalize": "affine01"
+  },
+  "shield": {
+    "variant": "S0",
+    "ttc_threshold": 2.0,
+    "ttc_emergency": 1.0,
+    "min_gap": 10.0,
+    "thw_faster": 2.0,
+    "thw_emergency": 1.0
+  },
+  "ttc_threshold": 2.0,
+  "intervention_penalty": 0.1,
+  "versions": {
+    "python": "3.13.16",
+    "highway_env": "1.12.2",
+    "gymnasium": "1.4.0",
+    "torch": "2.11.0+cu130",
+    "numpy": "2.5.5"
+  },
+  "git_commit": "aca6942c0f75e29156f5d88128c87c5312bc343f",
+  "git_dirty": false,
+  "trainer": {
+    "name": "hgpu",
+    "group": "0c4c3399d64e",
+    "group_runs": [
+      "ppo__A__medium__none__default__kinematics__s0",
+      "ppo__A__medium__none__default__kinematics__s1",
+      "ppo__A__medium__none__default__kinematics__s2",
+      "ppo__A__medium__none__default__kinematics__s3",
+      "ppo__A__medium__none__default__kinematics__s4",
+      "ppo__B__medium__none__default__kinematics__s0",
+      "ppo__B__medium__none__default__kinematics__s1",
+      "ppo__B__medium__none__default__kinematics__s2",
+      "ppo__B__medium__none__default__kinematics__s3",
+      "ppo__B__medium__none__default__kinematics__s4",
+      "ppo__C__medium__none__clip0.1__kinematics__s0",
+      "ppo__C__medium__none__clip0.1__kinematics__s1",
+      "ppo__C__medium__none__clip0.1__kinematics__s2",
+      "ppo__C__medium__none__clip0.3__kinematics__s0",
+      "ppo__C__medium__none__clip0.3__kinematics__s1",
+      "ppo__C__medium__none__clip0.3__kinematics__s2",
+      "ppo__C__medium__none__default__kinematics__s0",
+      "ppo__C__medium__none__default__kinematics__s1",
+      "ppo__C__medium__none__default__kinematics__s2",
+      "ppo__C__medium__none__default__kinematics__s3",
+      "ppo__C__medium__none__default__kinematics__s4",
+      "ppo__C__medium__none__gamma0.8__kinematics__s0",
+      "ppo__C__medium__none__gamma0.8__kinematics__s1",
+      "ppo__C__medium__none__gamma0.8__kinematics__s2",
+      "ppo__C__medium__none__gamma0.99__kinematics__s0",
+      "ppo__C__medium__none__gamma0.99__kinematics__s1",
+      "ppo__C__medium__none__gamma0.99__kinematics__s2",
+      "ppo__C__medium__none__lr1e-3__kinematics__s0",
+      "ppo__C__medium__none__lr1e-3__kinematics__s1",
+      "ppo__C__medium__none__lr1e-3__kinematics__s2",
+      "ppo__C__medium__none__lr1e-4__kinematics__s0",
+      "ppo__C__medium__none__lr1e-4__kinematics__s1",
+      "ppo__C__medium__none__lr1e-4__kinematics__s2",
+      "ppo__C__mixed__none__default__kinematics__s0",
+      "ppo__C__mixed__none__default__kinematics__s1",
+      "ppo__C__mixed__none__default__kinematics__s2",
+      "ppo__C__mixed__none__default__kinematics__s3",
+      "ppo__C__mixed__none__default__kinematics__s4",
+      "ppo__C_wc0.5__medium__none__default__kinematics__s0",
+      "ppo__C_wc0.5__medium__none__default__kinematics__s1",
+      "ppo__C_wc0.5__medium__none__default__kinematics__s2",
+      "ppo__C_wc0.5__medium__none__default__kinematics__s3",
+      "ppo__C_wc0.5__medium__none__default__kinematics__s4",
+      "ppo__C_wc10__medium__none__default__kinematics__s0",
+      "ppo__C_wc10__medium__none__default__kinematics__s1",
+      "ppo__C_wc10__medium__none__default__kinematics__s2",
+      "ppo__C_wc10__medium__none__default__kinematics__s3",
+      "ppo__C_wc10__medium__none__default__kinematics__s4",
+      "ppo__C_wc1__medium__none__default__kinematics__s0",
+      "ppo__C_wc1__medium__none__default__kinematics__s1",
+      "ppo__C_wc1__medium__none__default__kinematics__s2",
+      "ppo__C_wc1__medium__none__default__kinematics__s3",
+      "ppo__C_wc1__medium__none__default__kinematics__s4",
+      "ppo__C_wc5__medium__none__default__kinematics__s0",
+      "ppo__C_wc5__medium__none__default__kinematics__s1",
+      "ppo__C_wc5__medium__none__default__kinematics__s2",
+      "ppo__C_wc5__medium__none__default__kinematics__s3",
+      "ppo__C_wc5__medium__none__default__kinematics__s4",
+      "ppo__default__medium__none__default__kinematics__s0",
+      "ppo__default__medium__none__default__kinematics__s1",
+      "ppo__default__medium__none__default__kinematics__s2",
+      "ppo__default__medium__none__default__kinematics__s3",
+      "ppo__default__medium__none__default__kinematics__s4",
+      "ppo__default__medium__shield__default__kinematics__s0",
+      "ppo__default__medium__shield__default__kinematics__s1",
+      "ppo__default__medium__shield__default__kinematics__s2",
+      "ppo__default__medium__shield__default__kinematics__s3",
+      "ppo__default__medium__shield__default__kinematics__s4",
+      "ppo__default__medium__shield_pen__default__kinematics__s0",
+      "ppo__default__medium__shield_pen__default__kinematics__s1",
+      "ppo__default__medium__shield_pen__default__kinematics__s2",
+      "ppo__default__medium__shield_pen__default__kinematics__s3",
+      "ppo__default__medium__shield_pen__default__kinematics__s4"
+    ],
+    "device": "cuda:1",
+    "exact": true,
+    "code_hash": "0d8731365a232fc3ee666d3b7b4ae6272f158d3adeab3753c0bb6cd454d2ff07"
+  }
+}
