@@ -12,7 +12,8 @@ py -3.13 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 ```
 
-Everything runs on the CPU.
+Everything here runs on the CPU. The 149 `full` runs were trained on Kaggle GPUs with the separate `highway_gpu`
+repository (commit `aca6942`) and are evaluated here with the frozen code (`v1.0-frozen`).
 
 ## Tests
 
@@ -36,6 +37,7 @@ Everything runs on the CPU.
 | `src/agents/ddqn.py`, `src/agents/ppo.py` | The two algorithms |
 | `src/eval/evaluate.py` | Evaluation episodes, one row per episode |
 | `src/eval/subject.py` | Final evaluation of one subject (a trained run or a baseline) |
+| `src/eval/snapshot_eval.py`, `scripts/evaluate_snapshots.py` | Evaluation of mid-training snapshots (pilot for the number of steps) |
 | `src/eval/stats.py` | IQM, bootstrap, Wilson interval, comparisons |
 | `src/eval/aggregate.py` | Reads `results/`, aggregates per run and per configuration |
 | `src/eval/hypotheses.py` | Statistics and verdicts for H1a, H1b, H2, H3a, H3b (spec table K7) |
@@ -53,12 +55,15 @@ Everything runs on the CPU.
 
 ## One complete pass
 
-Replace `<scale>` with `smoke`, `calib`, `calib_long` or `full` (scales are defined in `configs/experiments.yaml`).
+Replace `<scale>` with `smoke`, `calib`, `calib_long`, `calib_T` or `full` (scales are defined in `configs/experiments.yaml`).
 
 ```bash
-.venv/Scripts/python -m scripts.run_matrix --scale <scale> --exp E1 E2 E3b E4b E5 TIMING --jobs 4
+.venv/Scripts/python -m scripts.run_matrix --scale <scale> --exp E1 E2 E3b E4b E5 E6 --jobs 4
 .venv/Scripts/python -m scripts.evaluate_matrix --scale <scale> --seed-set final --jobs 4
 .venv/Scripts/python -m scripts.evaluate_matrix --scale <scale> --seed-set select --exp E1 --jobs 4
+# the timing runs, with nothing else running on the machine (they give table T3)
+.venv/Scripts/python -m scripts.run_matrix --scale <scale> --exp TIMING --jobs 1
+.venv/Scripts/python -m scripts.evaluate_matrix --scale <scale> --seed-set final --exp TIMING --jobs 1
 .venv/Scripts/python -m scripts.failures --scale <scale>
 .venv/Scripts/python -m scripts.make_figures --scale <scale> --require-all
 ```
