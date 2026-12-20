@@ -11,6 +11,8 @@
 - Cập nhật dàn ý báo cáo và checklist.
 - Tạo tệp kèm `design_log.md`.
 
+> **Tài liệu lịch sử, viết ngày 04/12/2026 trước khi hiệu chỉnh.** Chỗ nào khác thì `configs/*.yaml` và `design_log.md` (D1–D17) là bản đúng. Giá trị cuối cùng: mật độ 0,5 / 1,0 / 1,25 với 30 / 45 / 70 xe; 200 000 bước; E2 có 5 seed (40 run); E4b có 20 run; tổng 149 run và 2 run TIMING; quy tắc của H1b, H2, H3a theo D8–D10; khi train cùng shield, buffer lưu hành động tác tử *đề nghị*, không phải hành động sau shield; IQM và bootstrap tự cài, không dùng `rliable`.
+
 > Tài liệu này là kế hoạch làm việc. Mỗi phần có mục "Đầu ra" để biết khi nào xong. Các con số thời gian và ngưỡng là đề xuất ban đầu, phải chốt lại sau khi chạy thử.
 
 ---
@@ -749,7 +751,7 @@ Tệp lưu vào `papers/` với tên `<STT>_<Tác giả><Năm>.pdf`. Bài không
 | 56 | Agarwal et al. 2021, *Deep RL at the Edge of the Statistical Precipice* | Mục 9, IQM + CI | arXiv | arxiv.org/abs/2108.13264 |
 | 55 | Henderson et al. 2018, *Deep Reinforcement Learning That Matters* | Mục 9, seed và tái lập | arXiv | arxiv.org/abs/1709.06560 |
 | 12 | Park, Ajani & Mallipeddi 2025, *Impact of Traffic Density on RL-Based Autonomous Driving* | Kết quả trước để so, Bước 4 | Thư viện trường | doi.org/10.1109/ICTC66702.2025.11388183 |
-| 67 | van Hasselt, Guez & Silver 2016, *Deep Reinforcement Learning with Double Q-learning* | Phương pháp DDQN. **Bài mới**, chưa có trong 66 bài | arXiv | arxiv.org/abs/1509.06461 *(chưa xác minh)* |
+| 67 | van Hasselt, Guez & Silver 2016, *Deep Reinforcement Learning with Double Q-learning* | Phương pháp DDQN. **Bài mới**, chưa có trong 66 bài | arXiv | arxiv.org/abs/1509.06461 |
 
 #### P2 – Định nghĩa, phương pháp, trích dẫn (10 bài)
 
@@ -773,9 +775,9 @@ Ngoài ra cần trích **tài liệu highway-env** (Leurent, 2018, GitHub `Faram
 | STT | Bài | Dùng cho | Truy cập | Link |
 |---|---|---|---|---|
 | 25 | Achiam et al. 2017, *Constrained Policy Optimization* | Hướng mở rộng constrained RL | arXiv | arxiv.org/abs/1705.10528 |
-| 68 | Stooke, Achiam & Abbeel 2020, *Responsive Safety in RL by PID Lagrangian Methods* | Hướng mở rộng. **Bài mới** (Connected Papers) | arXiv | arxiv.org/abs/2007.03964 *(chưa xác minh)* |
+| 68 | Stooke, Achiam & Abbeel 2020, *Responsive Safety in RL by PID Lagrangian Methods* | Hướng mở rộng. **Bài mới** (Connected Papers) | arXiv | arxiv.org/abs/2007.03964 |
 | 26 | Krasowski, Wang & Althoff 2020, *Safe RL for Autonomous Lane Changing Using Set-Based Prediction* | Shield đổi làn, so sánh với shield luật tay | Thư viện trường | doi.org/10.1109/ITSC45102.2020.9294259 |
-| 31 | Krasowski et al. 2023, *Provably Safe RL: Conceptual Analysis, Survey, and Benchmarking* | Khung phân loại shield / action masking | arXiv | arxiv.org/abs/2205.10330 |
+| 31 | Krasowski et al. 2023, *Provably Safe RL: Conceptual Analysis, Survey, and Benchmarking* | Khung phân loại shield / action masking | arXiv | arxiv.org/abs/2205.06750 |
 | 28 | Baheri et al. 2020, *Deep RL with Enhanced Safety for Autonomous Highway Driving* | Safe RL trên cao tốc | arXiv | arxiv.org/abs/1910.12905 |
 | 69 | Kamran et al. 2021, *Minimizing Safety Interference for Safe and Comfortable Automated Driving with Distributional RL* | Tỉ lệ can thiệp của shield (H3b). **Bài mới** (Connected Papers) | Chưa rõ | Tìm theo tên (chưa có ID) |
 | 70 | Booth et al. 2023, *The Perils of Trial-and-Error Reward Design* | Bổ sung Knox, phần lặp thiết kế reward. **Bài mới** (Connected Papers) | Chưa rõ | Tìm theo tên (chưa có ID) |
