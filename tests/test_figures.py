@@ -68,6 +68,37 @@ def test_bar_tick_labels_do_not_overlap(data, cfg, tmp_path, monkeypatch, name):
     F.plt.close(fig)
 
 
+@pytest.mark.parametrize("name", ["f2", "f3"])
+def test_point_labels_stay_inside_and_cover_no_other_label_marker_or_legend(data, cfg, tmp_path, monkeypatch, name):
+    """In the synthetic results every reward lands on the same point, the worst case for labels."""
+    from matplotlib.text import Annotation, Text
+
+    figs = []
+    monkeypatch.setattr(F, "save", lambda fig, out_dir, fig_name: figs.append(fig))
+    plotted = getattr(F, name)(data[0], cfg, tmp_path)
+    fig = figs[0]
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    marker = 4 * fig.dpi / 72
+    labelled = 0
+    for ax in fig.axes:
+        labels = [t for t in ax.texts if isinstance(t, Annotation) and t.get_text()]
+        boxes = [Text.get_window_extent(t, renderer) for t in labels]
+        points = ax.transData.transform([t.xy for t in labels]) if labels else []
+        legend = ax.get_legend()
+        frame = ax.bbox
+        for i, box in enumerate(boxes):
+            assert frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1, \
+                f"{name}: label {labels[i].get_text()!r} leaves its panel"
+            assert not any(box.overlaps(other) for other in boxes[i + 1:]), f"{name}: two labels overlap"
+            assert not any(box.padded(marker).contains(x, y) for x, y in points), f"{name}: a label covers a marker"
+            if legend is not None:
+                assert not box.overlaps(legend.get_window_extent(renderer)), f"{name}: a label covers the legend"
+        labelled += len(labels)
+    assert labelled == len(plotted)
+    F.plt.close(fig)
+
+
 def test_f5_shares_the_rate_axis_and_shows_every_point(data, cfg, tmp_path, monkeypatch):
     """The limits were once frozen on the first panel, which hid the higher rates of the second."""
     figs = []
