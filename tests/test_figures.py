@@ -68,6 +68,18 @@ def test_bar_tick_labels_do_not_overlap(data, cfg, tmp_path, monkeypatch, name):
     F.plt.close(fig)
 
 
+def test_f5_shares_the_rate_axis_and_shows_every_point(data, cfg, tmp_path, monkeypatch):
+    """The limits were once frozen on the first panel, which hid the higher rates of the second."""
+    figs = []
+    monkeypatch.setattr(F, "save", lambda fig, out_dir, name: figs.append(fig))
+    runs = data[0].copy()
+    runs["collision_rate"] = runs["algo"].map({"ddqn": 0.1, "ppo": 0.9}).fillna(0.0)
+    F.f5(runs, cfg, tmp_path)
+    left, right = figs[0].axes[:2]
+    assert left.get_ylim() == right.get_ylim() and left.get_ylim()[1] > 0.9
+    F.plt.close(figs[0])
+
+
 def test_missing_data_gives_an_empty_frame_and_no_file(data, cfg, tmp_path):
     runs = data[0]
     only_default = runs[runs["variant"] == "default"]

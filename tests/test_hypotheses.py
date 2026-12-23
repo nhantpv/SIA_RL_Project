@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from src.eval.aggregate import load_eval, per_run
-from src.eval.hypotheses import (h1a, h1b, h1b_pairs, h2, h3a_part_ii, h3b, q4, shield_training,
+from src.eval.hypotheses import (_increased, h1a, h1b, h1b_pairs, h2, h3a_part_ii, h3b, q4, shield_training,
                                  verdicts)
 from tests.synth import write_synthetic_results
 
@@ -100,6 +100,15 @@ def test_h2_is_read_against_the_rise_of_the_always_slower_floor(tmp_path, cfg):
     assert table["pass_vs_zero"].all() and not table["pass_vs_floor"].any()
     for config in (cfg, dataclasses.replace(cfg, decision_rule="ci_overlap")):
         assert verdict(runs, config, "H2") == "rejected"
+
+
+def test_a_bound_equal_to_the_floor_is_a_tie_and_does_not_pass(cfg):
+    """The floor 0.12 - 0.02 is stored just below 0.1, so a plain > would count diff_lo = 0.1 as a pass."""
+    floor = 0.12 - 0.02
+    assert 0.1 > floor
+    row = {"diff": 0.176, "diff_lo": 0.1, "diff_hi": 0.272, "overlap": True}
+    assert not _increased(row, cfg, above=floor)
+    assert _increased({**row, "diff_lo": 0.104}, cfg, above=floor)
 
 
 def test_h2_without_the_slower_baseline_has_no_data(tmp_path, cfg):

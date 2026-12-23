@@ -125,9 +125,24 @@ def test_t3_t5_t6(tmp_path, cfg):
     assert float(lr) == 5e-4 and "total_steps" in set(six["parameter"])
 
 
+MAIN_RUN = "ddqn__A__medium__none__default__kinematics__s{}"
+
+
+def test_t4_leaves_out_the_runs_of_other_experiments():
+    """A sweep, mixed-density, shield-trained or occupancy run has the same algo and reward as a main run."""
+    others = ["ddqn__A__medium__none__lr1e-3__kinematics__s0", "ddqn__A__mixed__none__default__kinematics__s0",
+              "ddqn__A__medium__shield__default__kinematics__s0", "ddqn__A__medium__none__default__occupancy__s0"]
+    subjects = [MAIN_RUN.format(0), "baseline__idle"] + others
+    n = len(subjects)
+    failures = pd.DataFrame({"subject": subjects, "algo": ["ddqn", "idle"] + ["ddqn"] * 4, "reward": ["A"] * n,
+                             "test_density": ["high"] * n, "shield_test": [False] * n, "eval_seed": range(n),
+                             "suggested": ["rear_end_by_ego"] * n, "category": [""] * n})
+    assert t4(failures).set_index("algo")["count"].to_dict() == {"ddqn": 1, "idle": 1}
+
+
 def test_t4_counts_confirmed_and_suggested_categories():
     failures = pd.DataFrame({
-        "subject": ["s1", "s1", "s2"], "kind": ["run"] * 3, "algo": ["ddqn"] * 3, "reward": ["A"] * 3,
+        "subject": [MAIN_RUN.format(0), MAIN_RUN.format(0), MAIN_RUN.format(1)], "kind": ["run"] * 3, "algo": ["ddqn"] * 3, "reward": ["A"] * 3,
         "test_density": ["high"] * 3, "shield_test": [False] * 3, "eval_seed": [1, 2, 3], "steps": [5, 9, 12],
         "crash_partner": ["front", "front", "rear"], "crash_lane_change": [False, True, False],
         "last_actions": ["IDLE>IDLE>FASTER"] * 3,

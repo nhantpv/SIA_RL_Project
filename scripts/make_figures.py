@@ -88,11 +88,14 @@ def build_all(scale: str, cfg: ProjectConfig, results_root: Path, out_root: Path
             skipped[name] = REASONS[name]
             continue
         T.write_table(df, out, name)
+        if name == "T3" and df[["train_seconds", "infer_ms"]].isna().any(axis=None):
+            skipped[name] = "incomplete: the TIMING runs are not trained or not evaluated"
+            continue
         produced.append(name)
 
     hyp = {"H_verdicts": H.verdicts(runs, cfg), "H1a": H.h1a(runs, cfg), "H1b": H.h1b(runs, cfg),
            "H2": H.h2(runs, cfg), "H3a": H.h3a(runs, cfg), "H3b": H.h3b(runs, cfg), "Q4": H.q4(runs, cfg),
-           "E4b": H.shield_training(runs, cfg)}
+           "E4b": H.shield_training(runs, cfg), "E6": H.observations(runs, cfg)}
     for name, df in hyp.items():
         T.write_table(df, out, name)
     produced.append("H")

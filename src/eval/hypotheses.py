@@ -10,6 +10,7 @@ from src.eval.evaluate import SCORING_REWARDS
 from src.eval.stats import diff_ci, intervals_overlap, mann_whitney_p, prob_improvement, spearman_ci, summarize
 
 NAN = float("nan")
+TOL = 1e-9  # a bound equal to its threshold is a tie, not a pass: 0.12 - 0.02 is stored as 0.0999...9
 
 
 def _main(runs: pd.DataFrame) -> pd.DataFrame:
@@ -36,14 +37,14 @@ def _compare(x: np.ndarray, y: np.ndarray, paired: bool) -> dict:
 
 def _increased(row, cfg: ProjectConfig, above: float = 0.0) -> bool:
     if cfg.decision_rule == "ci_overlap":
-        return (not row["overlap"]) and row["diff"] > above
-    return row["diff_lo"] > above
+        return (not row["overlap"]) and row["diff"] > above + TOL
+    return bool(row["diff_lo"] > above + TOL)
 
 
 def _decreased(row, cfg: ProjectConfig) -> bool:
     if cfg.decision_rule == "ci_overlap":
-        return (not row["overlap"]) and row["diff"] < 0
-    return row["diff_hi"] < 0
+        return (not row["overlap"]) and row["diff"] < -TOL
+    return bool(row["diff_hi"] < -TOL)
 
 
 def _e2_rewards(cfg: ProjectConfig) -> list[str]:
@@ -103,7 +104,7 @@ def h1b_pairs(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
             dc, clo, chi = diff_ci(ga["collision_rate"], gb["collision_rate"], paired=False)
             rows.append({"scoring_reward": r, "higher": ka, "lower": kb, "return_diff": dr, "return_lo": rlo,
                          "return_hi": rhi, "collision_diff": dc, "collision_lo": clo, "collision_hi": chi,
-                         "conflict": bool(rlo > 0 and clo > 0)})
+                         "conflict": bool(rlo > TOL and clo > TOL)})
     return pd.DataFrame(rows, columns=["scoring_reward", "higher", "lower", "return_diff", "return_lo", "return_hi",
                                        "collision_diff", "collision_lo", "collision_hi", "conflict"])
 
@@ -121,7 +122,8 @@ def _density_diff(runs: pd.DataFrame, metric: str, shield: bool, hi_density: str
 
 
 def _floor(runs: pd.DataFrame, density: str) -> float:
-    """Collision rate of the always-SLOWER baseline at `density`, no shield: what no policy can avoid there."""
+    """Collision rate of the always-SLOWER baseline at `density`, no shield: the reference for braking only, which a
+    policy that also changes lanes can beat."""
     b = _at(runs[(runs["kind"] == "baseline") & (runs["algo"] == "slower")], density, False)
     return float(b["collision_rate"].mean()) if len(b) else NAN
 
@@ -164,7 +166,7 @@ def h3a_part_ii(table: pd.DataFrame) -> pd.DataFrame:
     t = table[(table["part"] == "ii") & table["test_density"].isin(["medium", "high"])]
     rows = []
     for (algo, reward), g in t.groupby(["algo", "reward"], sort=True):
-        above, below = bool((g["diff_lo"] > 0).any()), bool((g["diff_hi"] < 0).any())
+        above, below = bool((g["diff_lo"] > TOL).any()), bool((g["diff_hi"] < -TOL).any())
         rows.append({"algo": algo, "reward": reward,
                      "verdict": "rejected" if above else "supported" if below else "inconclusive"})
     return pd.DataFrame(rows, columns=["algo", "reward", "verdict"])
@@ -205,6 +207,9 @@ def verdicts(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     detail = ("pairs where the higher-return configuration collides more, both intervals excluding 0: "
               + ", ".join(f"{r} {int(n)} of {int((t['scoring_reward'] == r).sum())}" for r, n in counts.items())
               ) if not t.empty else "fewer than two main configurations"
+    if not t.empty:
+        same = t[t["higher"].str.split("/").str[0] == t["lower"].str.split("/").str[0]]
+        detail += f"; within one algorithm {int(same['conflict'].sum())} of {len(same)}"
     out.append(("H1b", verdict, "two_sample_ci", detail))
 
     t = h2(runs, cfg)
@@ -240,6 +245,8 @@ def verdicts(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     ok = [_increased(r, cfg) for _, r in t.iterrows()]
     detail = f"{sum(ok)} of {len(ok)} (algo, reward) pairs pass {bound}; smallest diff_lo {t['diff_lo'].min():.3f}" \
         if ok else "no paired high/low runs with shield"
+    if ok:
+        detail += f"; {int((t['diff_hi'] < -TOL).sum())} pairs fall with density"
     out.append(("H3b", _verdict(ok), rule, detail))
     return pd.DataFrame(out, columns=["hypothesis", "verdict", "rule", "detail"])
 
@@ -268,10 +275,22 @@ def q4(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
 def shield_training(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
     keep = ((runs["kind"] == "run") & (runs["reward"] == "default") & (runs["density"] == "medium")
             & (runs["variant"] == "default") & (runs["obs"] == "kinematics"))
+    return _compare_groups(runs[keep], ["algo", "shield_train", "shield_test", "test_density"])
+
+
+def observations(runs: pd.DataFrame, cfg: ProjectConfig) -> pd.DataFrame:
+    """E6: Kinematics against OccupancyGrid, on the seeds that both have."""
+    m = runs[(runs["kind"] == "run") & (runs["reward"] == "C") & (runs["density"] == "medium")
+             & (runs["shield_train"] == "none") & (runs["variant"] == "default")]
+    grid = m[m["obs"] == "occupancy"]
+    m = m[m["algo"].isin(grid["algo"]) & m["seed"].isin(grid["seed"])]
+    return _compare_groups(m, ["algo", "obs", "shield_test", "test_density"])
+
+
+def _compare_groups(runs: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     metrics = ("collision_rate", "mean_speed", "intervention_rate")
     rows = []
-    keys = ["algo", "shield_train", "shield_test", "test_density"]
-    for key, g in runs[keep].groupby(keys, sort=True):
+    for key, g in runs.groupby(keys, sort=True):
         row = dict(zip(keys, key))
         row["n"] = len(g)
         for metric in metrics:
