@@ -114,6 +114,8 @@ and which code versions the results come from.
 - **Code version.** Each `config.json` and each evaluation `.json` records `git_commit` (the last commit touching
   `src`, `scripts`, `configs` or `requirements.txt`) and `git_dirty`. `make_figures` warns when results mix code
   versions or come from uncommitted code.
+  The history of this public repository leaves out some working notes, so its commit hashes differ from the ones
+  recorded in the results. The code recorded as `9dafcd0` is the code at tag `v1.0-frozen`.
 
 ## Replaying an episode and recording video
 
