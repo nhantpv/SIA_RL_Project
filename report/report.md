@@ -495,7 +495,8 @@ driving slowly.
 - **Every reward accepts far more risk than human drivers.** The most cautious one, B, accepts about one crash per 12 km. Knox et al.
   reach the same conclusion for the 9 published rewards they analyse.
 - **A heavier collision weight mostly weakens the incentive to drive fast.** From `C_wc0.5` to `C_wc10`, the gap between a fast and a slow
-  step shrinks from 0.43 to 0.06, while the direct cost of the crash step only grows from 0.50 to 0.94.
+  step shrinks from 0.43 to 0.06, while the direct cost of the crash step (collision and TTC terms
+  together) only grows from 0.50 to 0.94.
 - **Other checks.** The TTC and lane-change penalties of B and C are reward shaping without a guarantee on the optimal policy. In A,
   `speed` and `progress` are redundant. No reward accounts for the effect on other vehicles. The default reward and A do not charge for
   lane changes, and Double DQN changes lane and comes back most often with them: 5.8 and 4.8 times per episode, against 1.5 with B and
