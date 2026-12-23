@@ -2,8 +2,11 @@
 
 This project trains self-implemented Double DQN and PPO agents on `highway-v0` and asks where safety comes from:
 from the reward the agent learns, or from a time-to-collision (TTC) shield that filters its actions.
-The design is in `docs/superpowers/specs/2026-12-04-reward-vs-shield-design.md` and the research plan in
-`ideas/research_plan_reward_vs_shield.md`.
+The research plan, with the hypotheses written before any code, is in `ideas/research_plan_reward_vs_shield.md`; every
+later design change is logged in `ideas/design_log.md` (both in Vietnamese). The report is in `report/report.md`.
+
+- This repository: <https://github.com/nhantpv/SIA_RL_Project>
+- GPU training code: <https://github.com/nhantpv/highway_gpu>
 
 ## Setup
 
@@ -12,14 +15,18 @@ py -3.13 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 ```
 
-Everything here runs on the CPU. The 149 `full` runs were trained on Kaggle GPUs with the separate `highway_gpu`
-repository (commit `aca6942`) and are evaluated here with the frozen code (`v1.0-frozen`).
+Everything here runs on the CPU. The 149 `full` runs were trained on Kaggle GPUs with the separate
+[`highway_gpu`](https://github.com/nhantpv/highway_gpu) repository (commit `aca6942`) and are evaluated here with the
+frozen code (tag `v1.0-frozen`, commit `9dafcd0`). The two `TIMING` runs were trained here, on the CPU.
+
+Trained models (`model.pt`) and videos are not in git. Every figure and table can be rebuilt without them, from the
+evaluation files in `results/full`; replaying an episode, recording a video or evaluating again needs the models.
 
 ## Tests
 
 ```bash
-.venv/Scripts/python -m pytest                       # default suite (about 6 minutes)
-.venv/Scripts/python -m pytest -m slow -v            # CartPole gate for both agents (about 12 minutes)
+.venv/Scripts/python -m pytest                       # default suite (6 to 14 minutes)
+.venv/Scripts/python -m pytest -m slow -v            # CartPole gate for both agents (12 minutes or more)
 .venv/Scripts/python -m pytest -m "slow or not slow" # everything
 ```
 
@@ -42,6 +49,7 @@ repository (commit `aca6942`) and are evaluated here with the frozen code (`v1.0
 | `src/eval/aggregate.py` | Reads `results/`, aggregates per run and per configuration |
 | `src/eval/hypotheses.py` | Statistics and verdicts for H1a, H1b, H2, H3a, H3b (spec table K7) |
 | `src/eval/tables.py`, `src/eval/figures.py` | Tables T0-T6, figures F0-F8 |
+| `src/eval/robustness.py`, `scripts/robustness.py` | Post-hoc tables R1 (intervals that also count the evaluation episodes) and R2 (agents against trivial policies) |
 | `src/train.py` | Training loop and training of one run |
 | `src/provenance.py` | Git commit, uncommitted-changes flag, library versions |
 | `src/record_video.py` | Replays one episode to MP4 |
@@ -49,9 +57,11 @@ repository (commit `aca6942`) and are evaluated here with the frozen code (`v1.0
 | `scripts/run_matrix.py`, `scripts/evaluate_matrix.py` | Parallel, resumable training and evaluation |
 | `scripts/calibrate.py` | Measurements for decisions K1-K3 |
 | `scripts/failures.py` | Table of crash episodes |
-| `scripts/make_figures.py` | Builds every figure and table with one command |
+| `scripts/make_figures.py` | Builds every figure and table except R1 and R2 |
 | `configs/{env,rewards,algos,experiments}.yaml` | Every number of the spec |
 | `tests/helpers.py`, `tests/synth.py`, `tests/fixtures/configs/` | Hand-built scenes, a fake results tree, small configs for tests |
+| `report/report.md` | The report, in English |
+| `report/supplementary.py` | Numbers S1-S22 of the report that are in no table of `figures/full` |
 
 ## One complete pass
 
@@ -66,7 +76,12 @@ Replace `<scale>` with `smoke`, `calib`, `calib_long`, `calib_T` or `full` (scal
 .venv/Scripts/python -m scripts.evaluate_matrix --scale <scale> --seed-set final --exp TIMING --jobs 1
 .venv/Scripts/python -m scripts.failures --scale <scale>
 .venv/Scripts/python -m scripts.make_figures --scale <scale> --require-all
+.venv/Scripts/python -m scripts.robustness --scale <scale>
+.venv/Scripts/python -m scripts.robustness --scale <scale> --seed-set select
 ```
+
+To rebuild only the figures and tables of the report from the results in this repository, run the last three commands
+with `--scale full`, then `.venv/Scripts/python report/supplementary.py`.
 
 Add `--dry-run` to `run_matrix` to list pending runs without training. Every command skips work that is already
 done, so after an interruption you rerun the same command. Logs of each run are in `results/<scale>/logs/`.
