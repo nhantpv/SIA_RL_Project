@@ -92,7 +92,9 @@ and which code versions the results come from.
   configuration. Each evaluation records a fingerprint of the model file and of every configuration value it reads
   (densities, rewards, shield, TTC thresholds, number of episodes). If that no longer matches, or the run is gone,
   `evaluate_matrix` prints `STALE eval <subject>` and stops, and `make_figures` leaves the evaluation out with a
-  warning. `evaluate_matrix --force` moves the old evaluations of a seed set to
+  warning. Model files (`*.pt`) are not kept in git: when a finished run has no `model.pt`, its evaluation is
+  compared on its configuration only, and `make_figures` lists it under `unchecked_models` in `MANIFEST.json` and
+  prints a `NOTE` line. `evaluate_matrix --force` moves the old evaluations of a seed set to
   `results/<scale>/superseded/eval_<seed_set>_<k>/` before evaluating again.
 - **Code version.** Each `config.json` and each evaluation `.json` records `git_commit` (the last commit touching
   `src`, `scripts`, `configs` or `requirements.txt`) and `git_dirty`. `make_figures` warns when results mix code
