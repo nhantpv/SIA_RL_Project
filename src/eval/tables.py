@@ -10,6 +10,7 @@ from src.config import ProjectConfig
 from src.envs.rewards import sanity_row
 from src.eval.aggregate import MAIN_REWARDS, main_runs
 from src.eval.stats import iqm, summarize, wilson_interval
+from src.eval.subject import BASELINE_PREFIX
 
 DENSITIES = ("low", "medium", "high")
 LABELS = {"ddqn": "Double DQN", "ppo": "PPO"}
@@ -65,7 +66,7 @@ def _triple(values: np.ndarray, label: str) -> dict:
 
 
 def _baseline_row(row: pd.Series, metrics: dict[str, str], extra: bool = False) -> dict:
-    """Baselines have no training seeds: n_seeds = 1, Wilson bounds for collision_rate, the value elsewhere."""
+    """Baselines have no training seeds: n_seeds = 1, Wilson bounds for the crash shares, the value elsewhere."""
     out = {"n_seeds": 1}
     for label, col in metrics.items():
         v = float(row[col])
@@ -74,6 +75,8 @@ def _baseline_row(row: pd.Series, metrics: dict[str, str], extra: bool = False) 
             out.update({f"{label}_mean": v, f"{label}_std": 0.0})
     lo, hi = wilson_interval(int(row["crashes"]), int(row["episodes"]))
     out.update({"collision_rate_lo": lo, "collision_rate_hi": hi})
+    if "no_crash_rate" in metrics:
+        out.update({"no_crash_rate_lo": 1 - hi, "no_crash_rate_hi": 1 - lo})
     return out
 
 
@@ -231,10 +234,12 @@ def t3(run_meta: pd.DataFrame, runs: pd.DataFrame, curves: pd.DataFrame, cfg: Pr
 
 
 def t4(failures: pd.DataFrame) -> pd.DataFrame:
+    """Baselines, E1 and E2 only: the E3b, E4b, E5 and E6 runs share the (algo, reward) of an E1 or E2 run."""
     keys = ["algo", "reward", "test_density", "shield_test", "category_used"]
     if failures.empty:
         return pd.DataFrame(columns=keys + ["count", "confirmed"])
-    f = failures.copy()
+    main = failures["subject"].str.contains("__medium__none__default__kinematics__s", regex=False)
+    f = failures[main | failures["subject"].str.startswith(BASELINE_PREFIX)].copy()
     filled = f["category"].fillna("").astype(str).str.strip() != ""
     f["category_used"] = np.where(filled, f["category"], f["suggested"])
     f["confirmed"] = filled.astype(int)
@@ -243,7 +248,7 @@ def t4(failures: pd.DataFrame) -> pd.DataFrame:
 
 
 def t5(cfg: ProjectConfig) -> pd.DataFrame:
-    rows = [{"reward": name, "normalize": spec.normalize, **sanity_row(spec, cfg.env_base), "assessment": ""}
+    rows = [{"reward": name, "normalize": "affine01 (env)" if spec.kind == "env" else spec.normalize, **sanity_row(spec, cfg.env_base), "assessment": ""}
             for name, spec in cfg.rewards.items()]
     return pd.DataFrame(rows)
 
@@ -255,7 +260,10 @@ def _cell(v):
 def t6(cfg: ProjectConfig, run_meta: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for algo in sorted(cfg.algos):
-        for k, v in cfg.algo_params(algo, "default").items():
+        params = cfg.algo_params(algo, "default")
+        if params.get("eps_decay_steps"):
+            params = {k: v for k, v in params.items() if k != "eps_fraction"}  # not used then
+        for k, v in params.items():
             rows.append({"algo": algo, "parameter": k, "value": _cell(v)})
         steps = run_meta[(run_meta["algo"] == algo) & (run_meta["variant"] == "default")]["total_steps"] \
             if not run_meta.empty else pd.Series(dtype=float)

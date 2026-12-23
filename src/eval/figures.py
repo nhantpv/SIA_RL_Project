@@ -268,7 +268,7 @@ def f3(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
     axes[0].set_ylabel("collision rate (fraction of episodes)")
     _rate_axis(axes[0])
     _algo_legend(axes[0], sorted(df["algo"].unique()))
-    _titles(fig, "F3 · Return under each scoring reward against collisions (test: medium, no shield)",
+    _titles(fig, "F3 · Reward per step under each scoring reward against collisions (test: medium, no shield)",
             caption(_n_text(df["n"])))
     save(fig, out_dir, "F3")
     return df
@@ -327,7 +327,7 @@ def f5(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
         return df
     algos = sorted(df["algo"].unique())
     fig, axes = plt.subplots(2, len(algos), figsize=(5 * len(algos), 6.4), layout="constrained", sharex=True,
-                             squeeze=False)
+                             sharey="row", squeeze=False)
     for i, (metric, ylabel) in enumerate(metrics.items()):
         for j, algo in enumerate(algos):
             ax = axes[i][j]
@@ -340,11 +340,10 @@ def f5(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
                 ax.set_title(ALGO_LABELS[algo], loc="left")
             if j == 0:
                 ax.set_ylabel(ylabel)
-            if metric == "collision_rate":
-                _rate_axis(ax)
             _density_axis(ax)
             if i == 0:
                 ax.set_xlabel("")
+    _rate_axis(axes[0][0])  # shared by the row, so only once every line is drawn
     styles = [Line2D([], [], color=INK_2, ls="-", label="no shield"),
               Line2D([], [], color=INK_2, ls="--", label="shield at test time")]
     _reward_legend(fig, _reward_order(df["reward"].unique()), styles)
@@ -375,7 +374,7 @@ def f6(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
     algo_handles = [Line2D([], [], color=ALGO_COLORS[a], label=ALGO_LABELS[a]) for a in algos]
     left.legend(handles=[Line2D([], [], color=INK_2, marker=REWARD_MARKERS.get(r, "o"), ls="", mec="white",
                             label=f"reward {r}") for r in _reward_order(df["reward"].unique())]
-            + algo_handles, loc="upper left")
+            + algo_handles, loc="upper left", bbox_to_anchor=(0.0, -0.2), ncols=3, fontsize=7)
 
     med = df[df["test_density"] == "medium"].copy()
     med["order"] = med["reward"].map(lambda r: _reward_order(df["reward"].unique()).index(r))
@@ -388,7 +387,7 @@ def f6(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
         bottom += med[col].to_numpy()
     right.set_xticks(x, [f"{ALGO_LABELS[a]}\n{r}" for a, r in zip(med["algo"], med["reward"])], fontsize=7)
     right.set_ylabel("interventions (% of steps)")
-    right.set_title("By reason, test density medium", loc="left")
+    right.set_title("By reason, test density medium (mean over seeds)", loc="left")
     handles, labels = right.get_legend_handles_labels()
     right.legend(handles[::-1], labels[::-1], loc="upper left", bbox_to_anchor=(1.0, 1.0))
     _titles(fig, "F6 · Shield interventions at test time", caption(_n_text(df["n"])))
