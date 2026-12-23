@@ -71,18 +71,45 @@ def eval_fingerprint(subject: str, scale: str, cfg: ProjectConfig, results_root:
     return json.loads(json.dumps(fingerprint))
 
 
+def _without_model(fingerprint: dict | None) -> dict | None:
+    return None if fingerprint is None else {k: v for k, v in fingerprint.items() if k != "model"}
+
+
 def stale_evaluations(scale: str, seed_set: str, cfg: ProjectConfig, results_root: Path) -> list[str]:
-    """Finished evaluations whose run is gone, or whose model or configuration differs from the current one."""
+    """Finished evaluations whose run is gone, or whose model or configuration differs from the current one.
+
+    A finished run whose model.pt is missing (model files are not kept in git) is compared on its configuration
+    only; `unchecked_models` lists those evaluations."""
     folder = Path(results_root) / scale / "eval" / seed_set
     stale = []
     for meta_path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
         subject = meta_path.stem
         if not subject.startswith(BASELINE_PREFIX) and not is_done(run_dir(results_root, scale, subject)):
             stale.append(subject)
-        elif json.loads(meta_path.read_text(encoding="utf-8")).get("fingerprint") != \
-                eval_fingerprint(subject, scale, cfg, results_root):
+            continue
+        stored = json.loads(meta_path.read_text(encoding="utf-8")).get("fingerprint")
+        current = eval_fingerprint(subject, scale, cfg, results_root)
+        if current["model"] is None and not subject.startswith(BASELINE_PREFIX):
+            if _without_model(stored) != _without_model(current):
+                stale.append(subject)
+        elif stored != current:
             stale.append(subject)
     return stale
+
+
+def unchecked_models(scale: str, seed_set: str, results_root: Path) -> list[str]:
+    """Finished runs evaluated with a model file that is no longer there, so their model could not be compared."""
+    folder = Path(results_root) / scale / "eval" / seed_set
+    out = []
+    for meta_path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        subject = meta_path.stem
+        if subject.startswith(BASELINE_PREFIX):
+            continue
+        run = run_dir(results_root, scale, subject)
+        stored = json.loads(meta_path.read_text(encoding="utf-8")).get("fingerprint") or {}
+        if is_done(run) and stored.get("model") is not None and not (run / "model.pt").exists():
+            out.append(subject)
+    return out
 
 
 def evaluate_subject(subject: str, scale: str, seed_set: str, cfg: ProjectConfig,

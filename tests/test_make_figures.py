@@ -82,6 +82,44 @@ def test_make_figures_leaves_out_stale_evaluations(tmp_path, cfg, capsys):
     assert "WARNING" in printed and "baseline__random" in printed
 
 
+def _evaluated_without_its_model(results, n_episodes_shift=0):
+    """A finished run evaluated with a model file that is no longer there: model.pt is not kept in git."""
+    folder = results / "smoke" / "eval" / "final"
+    meta_path = sorted(p for p in folder.glob("*.json") if not p.stem.startswith("baseline__"))[0]
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["fingerprint"]["model"] = "0" * 64
+    meta["fingerprint"]["n_episodes"] += n_episodes_shift
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    assert not (results / "smoke" / "runs" / meta_path.stem / "model.pt").exists()
+    return meta_path.stem
+
+
+def test_an_evaluation_whose_model_file_is_missing_is_checked_on_its_configuration(tmp_path, cfg, capsys):
+    import src.eval.subject as subject_module
+
+    results, out = tmp_path / "results", tmp_path / "figures"
+    write_synthetic_results(results, "smoke", cfg, exps=["E1_P0"], seed_sets=("final",))
+    subject = _evaluated_without_its_model(results)
+    assert subject_module.stale_evaluations("smoke", "final", cfg, results) == []
+    assert subject_module.unchecked_models("smoke", "final", results) == [subject]
+    manifest = build_all("smoke", cfg, results, out)
+    assert manifest["stale_evaluations"] == {}
+    assert manifest["unchecked_models"] == {"final": [subject]}
+    assert main(["--scale", "smoke", "--results", str(results), "--out", str(out),
+                 "--config-dir", "tests/fixtures/configs_spec"]) == 0
+    printed = capsys.readouterr().out
+    assert "NOTE" in printed and "model.pt" in printed and "left out" not in printed
+
+
+def test_an_evaluation_whose_model_file_is_missing_still_goes_stale_when_its_configuration_changes(tmp_path, cfg):
+    import src.eval.subject as subject_module
+
+    results = tmp_path / "results"
+    write_synthetic_results(results, "smoke", cfg, exps=["E1_P0"], seed_sets=("final",))
+    subject = _evaluated_without_its_model(results, n_episodes_shift=1)
+    assert subject_module.stale_evaluations("smoke", "final", cfg, results) == [subject]
+
+
 def test_make_figures_on_an_empty_results_folder(tmp_path, cfg):
     manifest = build_all("smoke", cfg, tmp_path / "results", tmp_path / "figures")
     assert set(manifest["produced"]) == {"F0", "T5", "T6", "H"}
