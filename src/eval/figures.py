@@ -10,7 +10,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch  # noqa: E402
-from matplotlib.transforms import offset_copy  # noqa: E402
+from matplotlib.transforms import Bbox, offset_copy  # noqa: E402
 
 from src.config import ProjectConfig  # noqa: E402
 from src.envs.record import ACTION_NAMES, SHIELD_REASONS  # noqa: E402
@@ -207,14 +207,99 @@ def _speed_collision(m: pd.DataFrame, speed: str, collision: str, by: list[str])
     return sp.merge(co, on=by)
 
 
-def _scatter(ax, df: pd.DataFrame, xprefix: str) -> None:
+def _scatter(ax, df: pd.DataFrame, xprefix: str) -> list[tuple]:
+    """Points with error bars. Returns (label, x, y, x_low, x_high, y_low, y_high) per point for `_label_points`."""
+    items = []
     for algo, g in df.groupby("algo", sort=True):
-        ax.errorbar(g[f"{xprefix}_iqm"], g["collision_iqm"], xerr=_err(g, xprefix), yerr=_err(g, "collision"),
+        xerr, yerr = _err(g, xprefix), _err(g, "collision")
+        ax.errorbar(g[f"{xprefix}_iqm"], g["collision_iqm"], xerr=xerr, yerr=yerr,
                     fmt="o", color=ALGO_COLORS[algo], ms=6, mec="white", mew=1.2, elinewidth=1, capsize=0,
                     label=ALGO_LABELS[algo])
-        for r in g.itertuples():
-            ax.annotate(r.reward, (getattr(r, f"{xprefix}_iqm"), r.collision_iqm), xytext=(5, 4),
-                        textcoords="offset points", fontsize=7, color=INK_2)
+        for label, x, y, xe, ye in zip(g["reward"], g[f"{xprefix}_iqm"], g["collision_iqm"], xerr.T, yerr.T):
+            items.append((label, x, y, x - xe[0], x + xe[1], y - ye[0], y + ye[1]))
+    return items
+
+
+LABEL_SPOTS = ((1, 1), (1, 0), (1, -1), (-1, 1), (-1, 0), (-1, -1), (0, 1), (0, -1))
+LABEL_RADII = (5, 12, 20, 30)  # points from the marker centre
+
+
+def _covered(a: Bbox, b: Bbox) -> float:
+    return max(min(a.x1, b.x1) - max(a.x0, b.x0), 0.0) * max(min(a.y1, b.y1) - max(a.y0, b.y0), 0.0)
+
+
+def _cross(p, q, r, s) -> bool:
+    """Whether segment p-q crosses segment r-s (touching ends do not count)."""
+    def side(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    return side(p, q, r) * side(p, q, s) < 0 and side(r, s, p) * side(r, s, q) < 0
+
+
+def _label_points(fig, labelled: dict) -> None:
+    """Name each point without covering another label, a marker or the legend, and without leaving its panel.
+
+    Runs once the layout is final. Spots ring the point, nearest first; a spot that crosses an error bar costs
+    more, and a spot away from the point gets a thin leader line. Offsets are in points, so they hold at any
+    resolution. Leaders that cross another leader or an error bar, or run along the point's own error bar, cost
+    more. Where no spot is free, the one with the least covered area is used."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    k = fig.dpi / 72
+    for ax, items in labelled.items():
+        if not items:
+            continue
+        blocked = []
+        legend = ax.get_legend()
+        if legend is not None:  # "best" would move the legend once the labels exist: keep it where it is now
+            box = legend.get_window_extent(renderer)
+            legend.set_loc(tuple(ax.transAxes.inverted().transform((box.x0, box.y0))))
+            blocked.append(box.padded(2 * k))
+        pts = ax.transData.transform([(x, y) for _, x, y, *_ in items])
+        lows = ax.transData.transform([(xl, yl) for _, _, _, xl, _, yl, _ in items])
+        highs = ax.transData.transform([(xh, yh) for _, _, _, _, xh, _, yh in items])
+        markers = [Bbox.from_extents(x - 4.5 * k, y - 4.5 * k, x + 4.5 * k, y + 4.5 * k) for x, y in pts]
+        crowd = [sum(np.hypot(*(pts[j] - pts[i])) < 30 * k for j in range(len(pts))) for i in range(len(pts))]
+        segments = [[((lo[0], p[1]), (hi[0], p[1])), ((p[0], lo[1]), (p[0], hi[1]))]
+                    for p, lo, hi in zip(pts, lows, highs)]
+        leaders = []
+        for i in sorted(range(len(items)), key=lambda i: (-crowd[i], i)):
+            label, x, y = items[i][:3]
+            probe = ax.text(0, 0, label, fontsize=7)
+            size = probe.get_window_extent(renderer)
+            probe.remove()
+            w, h = size.width, size.height
+            (px, py), best = pts[i], None
+            for ri, r in enumerate(LABEL_RADII):
+                for di, (ux, uy) in enumerate(LABEL_SPOTS):
+                    step = r * (0.75 if ux and uy else 1.0)
+                    ox, oy = ux * step, uy * step
+                    x0 = px + ox * k - (0 if ux > 0 else w if ux < 0 else w / 2)
+                    y0 = py + oy * k - (0 if uy > 0 else h if uy < 0 else h / 2)
+                    box = Bbox.from_bounds(x0, y0, w, h)
+                    hard = round(max(w * h - _covered(box, ax.bbox), 0.0)  # rounding: 0 must not become 1e-14
+                                 + sum(_covered(box, b) for b in blocked + markers), 6)
+                    bars = sum((box.y0 < py_ < box.y1 and lo_ < box.x1 and hi_ > box.x0)
+                               or (box.x0 < px_ < box.x1 and lo2 < box.y1 and hi2 > box.y0)
+                               for (px_, py_), (lo_, lo2), (hi_, hi2) in zip(pts, lows, highs))
+                    end = (px + ox * k, py + oy * k)
+                    tangled = 0
+                    if ri:
+                        tangled = 8 * (ux == 0 or uy == 0) + 3 * sum(_cross((px, py), end, a, b) for a, b in leaders)
+                        tangled += 2 * sum(_cross((px, py), end, a, b) for j, pair in enumerate(segments) if j != i
+                                           for a, b in pair)
+                    key = (hard > 0, hard, 2 * bars + tangled + 1.5 * ri + 0.01 * di)
+                    if best is None or key < best[0]:
+                        best = (key, box, ox, oy, ux, uy, ri, end)
+            _, box, ox, oy, ux, uy, ri, end = best
+            if ri:
+                leaders.append(((px, py), end))
+            ha = "left" if ux > 0 else "right" if ux < 0 else "center"
+            va = "bottom" if uy > 0 else "top" if uy < 0 else "center"
+            leader = dict(arrowstyle="-", color=AXIS, lw=0.6, shrinkA=0, shrinkB=4) if ri else None
+            ax.annotate(label, (x, y), xytext=(ox, oy), textcoords="offset points", fontsize=7, color=INK_2, ha=ha,
+                        va=va, arrowprops=leader, in_layout=False,
+                        bbox=dict(boxstyle="square,pad=0.1", fc="white", ec="none", alpha=0.8))
+            blocked.append(box.padded(1.5 * k))
 
 
 @_styled
@@ -230,18 +315,20 @@ def f2(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
     fig, axes = plt.subplots(1, len(algos), figsize=(5.5 * len(algos), 4.5), layout="constrained", sharex=True,
                              sharey=True, squeeze=False)
     chain = sorted(_e2_rewards(cfg), key=lambda r: abs(cfg.rewards[r].weights.get("collision", 0.0)))
+    labelled = {}
     for ax, algo in zip(axes[0], algos):
         g = df[df["algo"] == algo]
         path = g.set_index("reward").reindex([r for r in chain if r in set(g["reward"])])
         if len(path) > 1:
             ax.plot(path["speed_iqm"], path["collision_iqm"], color=ALGO_COLORS[algo], lw=1, alpha=0.5)
-        _scatter(ax, g, "speed")
+        labelled[ax] = _scatter(ax, g, "speed")
         ax.set_title(ALGO_LABELS[algo], loc="left")
         ax.set_xlabel("mean speed (m/s)")
     axes[0][0].set_ylabel("collision rate (fraction of episodes)")
     _rate_axis(axes[0][0])
     _titles(fig, "F2 · Speed against collisions per reward (test: medium, no shield)",
             caption(_n_text(df["n"])) + "; line joins the E2 rewards by collision weight")
+    _label_points(fig, labelled)
     save(fig, out_dir, "F2")
     return df
 
@@ -261,8 +348,9 @@ def f3(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
     if df.empty:
         return df
     fig, axes = plt.subplots(1, len(SCORING_REWARDS), figsize=(13, 3.6), layout="constrained", sharey=True)
+    labelled = {}
     for ax, r in zip(axes, SCORING_REWARDS):
-        _scatter(ax, df[df["scoring_reward"] == r], "rps")
+        labelled[ax] = _scatter(ax, df[df["scoring_reward"] == r], "rps")
         ax.set_title(f"scored with reward {r}", loc="left")
         ax.set_xlabel("mean reward per step")
     axes[0].set_ylabel("collision rate (fraction of episodes)")
@@ -270,6 +358,7 @@ def f3(runs: pd.DataFrame, cfg: ProjectConfig, out_dir: Path) -> pd.DataFrame:
     _algo_legend(axes[0], sorted(df["algo"].unique()))
     _titles(fig, "F3 · Reward per step under each scoring reward against collisions (test: medium, no shield)",
             caption(_n_text(df["n"])))
+    _label_points(fig, labelled)
     save(fig, out_dir, "F3")
     return df
 
