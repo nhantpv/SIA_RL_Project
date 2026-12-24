@@ -8,6 +8,14 @@ working note that is not part of this repository.
 - This repository: <https://github.com/nhantpv/SIA_RL_Project>
 - GPU training code: <https://github.com/nhantpv/highway_gpu>
 
+## Demo video
+
+https://github.com/user-attachments/assets/a40c62cc-0588-41f1-9202-de438fb59356
+
+Six pairs of selected episodes (2 min 10 s, 2x real time): the driving styles of the two algorithms, their typical crashes,
+and the same episode with and without the shield. The file is also in
+[`media/highway_rl_demo.mp4`](media/highway_rl_demo.mp4).
+
 ## Setup
 
 ```bash
@@ -19,7 +27,7 @@ Everything here runs on the CPU. The 149 `full` runs were trained on Kaggle GPUs
 [`highway_gpu`](https://github.com/nhantpv/highway_gpu) repository (commit `aca6942`) and are evaluated here with the
 frozen code (tag `v1.0-frozen`, commit `9dafcd0`). The two `TIMING` runs were trained here, on the CPU.
 
-Trained models (`model.pt`) and videos are not in git. Every figure and table can be rebuilt without them, from the
+Trained models (`model.pt`) and the single-episode videos are not in git. Every figure and table can be rebuilt without them, from the
 evaluation files in `results/full`; replaying an episode, recording a video or evaluating again needs the models.
 
 ## Tests
