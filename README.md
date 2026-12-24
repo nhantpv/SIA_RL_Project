@@ -2,8 +2,8 @@
 
 This project trains self-implemented Double DQN and PPO agents on `highway-v0` and asks where safety comes from:
 from the reward the agent learns, or from a time-to-collision (TTC) shield that filters its actions.
-The research plan, with the hypotheses written before any code, is in `ideas/research_plan_reward_vs_shield.md`; every
-later design change is logged in `ideas/design_log.md` (both in Vietnamese). The report is in `report/report.md`.
+The report is in `report/report.md`. Codes such as D4 in the report and in the configuration refer to the design log, a
+working note that is not part of this repository.
 
 - This repository: <https://github.com/nhantpv/SIA_RL_Project>
 - GPU training code: <https://github.com/nhantpv/highway_gpu>

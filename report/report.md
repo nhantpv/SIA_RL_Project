@@ -3,7 +3,7 @@ NOTES FOR WHOEVER REWRITES THIS FILE (a person or an AI assistant). They do not 
 - This file is self-contained: every number, table and claim needed for the final report is here. Do not add numbers
   that are not in it, and do not round further than it does.
 - The source of each number is in parentheses: (T1) = figures/full/T1.csv, (F5) = figures/full/F5.png,
-  (S7) = row S7 of report/supplementary.csv, (D4) = row D4 of ideas/design_log.md.
+  (S7) = row S7 of report/supplementary.csv, (D4) = entry D4 of the project's design log, a working note that is not published.
 - Two summary statistics are used. Tables marked "IQM" and tables marked "mean" differ slightly for the same cell
   (for example Double DQN default at medium density: IQM 16.7 %, mean 16.8 %). Keep the label with the number.
 - Keep both the verdict of each pre-registered rule and the observed trend. "Rejected" means that the strict rule
