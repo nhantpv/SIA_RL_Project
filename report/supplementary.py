@@ -294,6 +294,25 @@ add("S22", "failures.csv: crash episodes, labelled rows (watched on video) and a
     f"{len(f)} crashes; {len(done)} labelled ({', '.join(f'{k} {v}' for k, v in done.category.value_counts().items())}); "
     f"{int((done.category == done.suggested).sum())} agree", "results/full/failures.csv")
 
+# S23: the same shield behind a random policy and behind the learned policies (range over the four rewards of the run means)
+def cells(tables, d):
+    g = [t[(t.test_density == d) & t.shield_test] for t in tables]
+    text = []
+    for col, k, fmt, unit in (("crashed", 100, ".1f", "%"), ("mean_speed", 1, ".1f", " m/s"), ("progress", 1, ".0f", " m")):
+        v = [k * t[col].mean() for t in g]
+        lo, hi = f"{min(v):{fmt}}", f"{max(v):{fmt}}"
+        text.append((lo if lo == hi else f"{lo}-{hi}") + unit)
+    return f"{d} {', '.join(text)}"
+
+
+add("S23r", "random policy with the shield: collisions, speed, distance (final, 50 episodes per density)",
+    "; ".join(cells([base("random")], d) for d in DENS), "results/full/eval/final/baseline__random.csv")
+for algo in ("ddqn", "ppo"):
+    per_reward = [pd.concat([episodes(algo, [w], d, True, "final") for d in DENS]) for w in MAIN4]
+    add("S23" + algo[0], f"{algo}, trained without the shield, tested with it: collisions, speed, distance (range over the "
+        "four rewards, mean of 5 runs)", "; ".join(cells(per_reward, d) for d in DENS),
+        f"results/full/eval/final/{algo}__{{default,A,B,C}}__medium__none__*")
+
 table = pd.DataFrame(rows)
 table.to_csv(OUT.with_suffix(".csv"), index=False, lineterminator="\n")
 with open(OUT.with_suffix(".md"), "w", encoding="utf-8", newline="\n") as fh:

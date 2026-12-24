@@ -28,7 +28,9 @@ implementations of Double DQN and PPO, under the same training budget: four rewa
 traffic densities and five seeds, 149 training runs of 200,000 steps in total. Hypotheses and decision rules were written
 before the results. The shield, built from time-to-collision and time-headway rules and switched on only at test time, brings
 eight very different policies to the same low collision range: 0.8–4.4 % at the training density, against 4.8–27.2 % without
-it. The reward does not achieve this. With Double DQN, a collision weight 20 times larger makes the car slower but not safer;
+it. Much of this safety comes from the shield itself: a *random* policy behind it crashes in 6 % of episodes at that density,
+and no learned policy with the shield differs from it beyond noise. The reward does not bring the policies to a common low
+level. With Double DQN, a collision weight 20 times larger makes the car slower but not safer;
 with PPO, a larger weight helps only up to a point. The shield has a price: Double DQN loses most of its speed advantage, and
 14.0–20.8 % of episodes at high density still end in a crash. Agents trained *with* the shield depend on it: without it they
 crash in 80–99 % of episodes at the training density. A higher return does not mean safer driving when the two algorithms are
@@ -325,7 +327,9 @@ configurations were chosen on the separate `select` seeds by a rule fixed in adv
 
 *\* Wilson interval over 50 episodes.*
 
-With the shield, Double DQN is better than the rule on both estimates, but the collision intervals still overlap. PPO with A was
+With the shield, Double DQN is better than the rule on both estimates, but the collision intervals still overlap. This advantage
+cannot be credited to learning alone: a random policy behind the same shield does not crash more than the rule either (3 crashes in
+50 episodes against 5, at 21.7 m/s; Section 6.6). PPO with A was
 selected because it is the only PPO reward that reaches the required speed, not because it is the safest.
 
 ### 6.1 Baselines
@@ -589,7 +593,17 @@ DQN's speed advantage. Training with the shield creates dependence on it.**
   crashes at high density are into the car in front, and in all 101 the last executed action was `SLOWER` (S6).
 - **How much comes from the shield alone.** A *random* policy behind the same shield crashes in 6 % of episodes at medium density. At high
   density it crashes in 8 % on the `final` seeds and 24 % on the `select` seeds, 16 of 100 together [10.1; 24.4] (S1, S2), similar to the
-  learned policies. With the default reward, the shield replaces Double DQN's action in 80 % of steps at medium density (S5; mean).
+  learned policies. None of the 16 comparisons between a learned and a random policy behind the shield (8 policies, medium and
+  high density) shows a difference beyond noise, on either set of evaluation seeds (R1). With the default reward, the shield replaces Double DQN's action in 80 % of steps at medium density (S5; mean).
+
+What training adds once the shield is on is therefore small in our data: slightly higher speed and distance at low and medium
+density with Double DQN, and no consistent gain at high density (S23; means over episodes, range over the four rewards):
+
+| Policy behind the shield | Low density | Medium density | High density |
+|---|---|---|---|
+| Random | 2.0 %, 23.7 m/s, 928 m | 6.0 %, 21.7 m/s, 838 m | 8.0 %, 21.4 m/s, 805 m |
+| Double DQN | 0–0.4 %, 24.4–25.3 m/s, 975–1,008 m | 1.2–4.4 %, 22.5–22.8 m/s, 884–900 m | 14.8–19.6 %, 22.0–22.2 m/s, 783–803 m |
+| PPO | 0 %, 24.1–25.7 m/s, 966–1,026 m | 0.8–4.4 %, 20.9–22.1 m/s, 815–854 m | 14.0–20.8 %, 20.3–21.3 m/s, 751–770 m |
 
 **Training with the shield (E4b).** Default reward, trained and tested at medium density (E4b; IQM):
 
@@ -718,11 +732,15 @@ In this setting, the shield gives better and more uniform safety than changing t
 collision range. The reward does not do that for Double DQN, and for PPO it helps only up to a point. In return, the shield takes most of Double DQN's
 speed advantage.
 
+Two points limit this answer. First, the safety behind the shield is mostly the work of the shield: a random policy behind it is about as safe as the
+learned ones (Section 7.3). Second, the comparison is not balanced: the shield was revised during calibration and sees more than the policy, while the
+rewards were kept as first written (Section 8).
+
 | Question | Answer | Hypotheses |
 |---|---|---|
 | RQ1 | PPO: yes. Reward A crashes in 26 % of episodes, the other three in 3–6 %; a heavier penalty helps up to weight 2. Double DQN: hardly (17–22 %; a heavier penalty only slows the car). A higher return is not safer when the two algorithms are compared | H1a rejected, H1b supported |
 | RQ2 | No. Dense traffic is more dangerous for every configuration, but only 5 of 8 pairs rise above the floor. PPO is most dangerous in light traffic. Mixed-density training helps Double DQN only | H2 rejected |
-| RQ3 | The shield lowers collisions in every cell, beyond noise in 15 of 16. At high density it costs Double DQN 4–7 m/s and PPO less than 1 m/s. It is best added at deployment to a policy trained without it | H3a, H3b rejected |
+| RQ3 | The shield lowers collisions in every cell, beyond noise in 15 of 16. At high density it costs Double DQN 4–7 m/s and PPO less than 1 m/s. A random policy with the shield is about as safe as the learned ones. The shield is best added at deployment to a policy trained without it | H3a, H3b rejected |
 | RQ4 | Two driving styles. PPO reaches its final return in fewer steps; Double DQN reaches a higher return. PPO reacts to the reward. There are signs that PPO depends on γ and Double DQN on the learning rate. Training time on a laptop is almost the same | Q4, descriptive |
 
 The hypotheses had to hold for every pair, so one failing pair is enough to reject. H1a fails because of Double DQN, H2 because of three of eight pairs, H3a
@@ -746,9 +764,12 @@ normalisation, crashes that end the episode, 200,000 steps, 5 seeds, and the ran
 
 ### 7.3 The price and the limits of the shield
 
-- **Much of the safety comes from the shield itself.** A random policy behind it crashes in only 6 % of episodes at medium density.
-- **The learned policy still contributes.** At almost the same speed (22.5 and 22.4 m/s), Double DQN with the shield crashes in 1.3 % of episodes (E4b) and
-  `ttc_rule` in 10 % (T0). A plausible reason is that the policy can change lanes and the rule cannot.
+- **Most of the safety comes from the shield itself.** A random policy behind it crashes in only 6 % of episodes at medium density, and no learned policy
+  with the shield differs from it beyond noise (R1).
+- **What does training bring, then?** *Without* the shield, a great deal: at medium density a random policy crashes in 94 % of episodes, the learned ones in
+  4.8–27.2 %. *With* the shield, little that we can measure: Double DQN is about 1 m/s faster than the random policy at medium density and covers 46–62 m more in
+  40 s (S23). A test with more evaluation episodes would be needed to tell whether the learned policies are also safer. The hand-written
+  `ttc_rule` crashes in 10 % of episodes at 22.4 m/s, more than both on the estimates; a plausible reason is that it cannot change lanes.
 - **The price depends on the driving style.** The shield is cheapest when the policy is already cautious.
 - **The shield is a set of heuristics, without a formal guarantee.** It almost removes lane-change crashes but not rear-end crashes, and 14.0–20.8 % of
   episodes at high density still end in a crash.
@@ -811,7 +832,14 @@ This comparison is based on the 79 papers collected for the project. It is not a
 
 **Design**
 
-- The shield sees cars behind the ego; the policy does not. This is an information advantage for the shield.
+- The comparison favours the shield in two ways.
+  - *Tuning.* The first version of the shield worked badly and was revised during calibration, with a random policy as the test: the collision rate of that
+    policy at medium density fell from 84 % to 0 % (D2). The weights of rewards A, B and C were never adjusted in the same way (D14); only the collision weight of C was varied,
+    in E2. Better-tuned rewards could narrow the gap.
+  - *Information.* The shield sees cars behind the ego; the policy does not.
+- E2 mixes two effects. Because every reward is rescaled to [0, 1], a heavier collision penalty also shrinks the speed and TTC terms. "A heavier penalty does
+  not make Double DQN safer" therefore holds for this normalisation, not for collision penalties in general. Rewards without it were only tried in
+  calibration, with one seed per case (D14).
 - The ego cannot drive below 20 m/s, so some crashes at high density cannot be avoided by braking.
 - TTC is sampled once per second and is a poor indicator for lateral conflicts. The near-collision metric only considers the car in front, so it probably
   underestimates the risk of Double DQN. The thresholds of the shield were not varied.
