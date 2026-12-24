@@ -69,7 +69,7 @@ evaluation files in `results/full`; replaying an episode, recording a video or e
 | `configs/{env,rewards,algos,experiments}.yaml` | Every number of the spec |
 | `tests/helpers.py`, `tests/synth.py`, `tests/fixtures/configs/` | Hand-built scenes, a fake results tree, small configs for tests |
 | `report/report.md` | The report, in English |
-| `report/supplementary.py` | Numbers S1-S22 of the report that are in no table of `figures/full` |
+| `report/supplementary.py` | Numbers S1-S23 of the report that are in no table of `figures/full` |
 
 ## One complete pass
 
