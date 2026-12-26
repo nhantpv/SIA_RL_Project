@@ -24,8 +24,9 @@ py -3.13 -m venv .venv
 ```
 
 Everything here runs on the CPU. The 149 `full` runs were trained on Kaggle GPUs with the separate
-[`highway_gpu`](https://github.com/nhantpv/highway_gpu) repository (commit `aca6942`) and are evaluated here with the
-frozen code (tag `v1.0-frozen`, commit `9dafcd0`). The two `TIMING` runs were trained here, on the CPU.
+[`highway_gpu`](https://github.com/nhantpv/highway_gpu) repository (commit `231b76f`, recorded in the
+results as `aca6942`; the commit messages were edited later, the files were not) and are evaluated here with the frozen
+code (tag `v1.0-frozen`, commit `9dafcd0`). The two `TIMING` runs were trained here, on the CPU.
 
 Trained models (`model.pt`) and the single-episode videos are not in git. Every figure and table can be rebuilt without them, from the
 evaluation files in `results/full`; replaying an episode, recording a video or evaluating again needs the models.

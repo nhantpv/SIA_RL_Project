@@ -874,7 +874,7 @@ This comparison is based on the 79 papers collected for the project. It is not a
 
 - **Code.** <https://github.com/nhantpv/SIA_RL_Project>. `README.md` explains installation, tests, the full experiment matrix, figures and videos. The training and
   evaluation code and the configuration are frozen at tag `v1.0-frozen` (commit `9dafcd0`); tags `v1.1-frozen` to `v1.4-frozen` only change the analysis and the figures.
-- **Training.** The 149 runs were trained with <https://github.com/nhantpv/highway_gpu>, commit `aca6942`.
+- **Training.** The 149 runs were trained with <https://github.com/nhantpv/highway_gpu>, commit `231b76f` (recorded in the results as `aca6942`; the commit messages were edited later, the files were not).
 - **Seeds and versions.** Training seeds 0–4; evaluation seeds from 1,000,000. Each run stores its configuration, commit and library versions. Evaluation used Python
   3.13.5, PyTorch 2.15.0 (CPU), NumPy 2.5.5, gymnasium 1.4.0 and highway-env 1.12.2.
 - **Figures and tables.** Three commands rebuild them from `results/full`, without the trained models: `python -m scripts.make_figures --scale full --require-all`,
