@@ -10,7 +10,7 @@ working note that is not part of this repository.
 
 ## Demo video
 
-https://github.com/user-attachments/assets/a40c62cc-0588-41f1-9202-de438fb59356
+https://github.com/user-attachments/assets/0893c24c-6e72-4041-9b1d-5494ebffe016
 
 Six pairs of selected episodes (2 min 10 s, 2x real time): the driving styles of the two algorithms, their typical crashes,
 and the same episode with and without the shield. The file is also in
