@@ -21,7 +21,9 @@ narrower.
 ## Data
 
 One row per episode, with the columns of `results/full/eval` except `return_train` and `infer_ms`, which were not
-measured. Evaluation seeds start at 5,000,000, apart from the five seed sets of the project.
+measured. Three columns have other names and come last: `run` for `subject` (the run name, or `random`, `idle` or
+`slower` without the prefix `baseline__`), `density` for `test_density` and `shield` for `shield_test`. Evaluation
+seeds start at 5,000,000, apart from the five seed sets of the project.
 
 | File (`medium` and `high`) | Policy | Episodes per density |
 |---|---|---|
