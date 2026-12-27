@@ -2,8 +2,9 @@
 
 This project trains self-implemented Double DQN and PPO agents on `highway-v0` and asks where safety comes from:
 from the reward the agent learns, or from a time-to-collision (TTC) shield that filters its actions.
-The report is in `report/report.md`. Codes such as D4 in the report and in the configuration refer to the design log, a
-working note that is not part of this repository.
+The submitted report is a PDF titled "Whose safety is it?". `report/report.md` is an earlier version. It compares the
+trained policies with a random one behind the shield on fewer episodes, so some numbers differ. Codes such as D4 in
+`report/report.md` and in the configuration refer to the design log, a working note that is not part of this repository.
 
 - This repository: <https://github.com/nhantpv/SIA_RL_Project>
 - GPU training code: <https://github.com/nhantpv/highway_gpu>
@@ -69,8 +70,9 @@ evaluation files in `results/full`; replaying an episode, recording a video or e
 | `scripts/make_figures.py` | Builds every figure and table except R1 and R2 |
 | `configs/{env,rewards,algos,experiments}.yaml` | Every number of the spec |
 | `tests/helpers.py`, `tests/synth.py`, `tests/fixtures/configs/` | Hand-built scenes, a fake results tree, small configs for tests |
-| `report/report.md` | The report, in English |
+| `report/report.md` | Earlier version of the report, in English |
 | `report/supplementary.py` | Numbers S1-S23 of the report that are in no table of `figures/full` |
+| `report/shield_control/` | Episodes added to compare the trained policies with a random one behind the shield, and their scripts |
 
 ## One complete pass
 
@@ -105,6 +107,7 @@ and which code versions the results come from.
 - **Five seed sets.** Training seeds are small integers (`seeds_main`, `seeds_sweep` per scale). Evaluation episodes
   use disjoint ranges: `final` from 1,000,000 (all reported numbers), `curve` from 2,000,000 (learning curves),
   `select` from 3,000,000 (choosing T0's headline configuration), `calib` from 4,000,000 (calibration only).
+  The episodes in `report/shield_control/` use seeds from 5,000,000.
 - **Caps.** Per-episode minimum TTC is capped at `TTC_CAP = 10` s and front gaps at `GAP_CAP = 200` m, so averages
   stay finite when no vehicle is ahead.
 - **Units.** `collision_rate` is a fraction of episodes in [0, 1]. `near_rate_<t>`, `intervention_rate` and
